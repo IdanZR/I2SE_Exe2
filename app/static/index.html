@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>I2SE Ex2 — מערכת הוראה כיתתית חכמה (KISS Web Teaching Tool)</title>
+    <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+    <!-- Top Header & Role/Network Switcher -->
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-badge">ARIEL UNIVERSITY · I2SE Ex2</span>
+            <h1>מערכת הוראה חכמה לכיתה ולבית <span class="sub">KISS Web-Based Teaching Tool</span></h1>
+        </div>
+
+        <div class="mode-switcher">
+            <span class="mode-label">תצוגה ומצב רשת (לדמו):</span>
+            <button id="modeLecturerBtn" class="mode-btn active" onclick="setAppRole('lecturer')">
+                👨‍🏫 מסך מרצה (מקרן / לפטופ)
+            </button>
+            <button id="modeStudentHotspotBtn" class="mode-btn" onclick="setAppRole('student_hotspot')">
+                📱 סטודנט בכיתה (מחובר ל-Hotspot)
+            </button>
+            <button id="modeStudentRemoteBtn" class="mode-btn" onclick="setAppRole('student_remote')">
+                🏠 סטודנט בבית / קפיטריה (רשת חיצונית)
+            </button>
+        </div>
+    </header>
+
+    <!-- Network Status Indicator Strip -->
+    <div id="networkBanner" class="network-banner hotspot">
+        <span id="networkBannerText">
+            🟢 מצב מרצה / רשת כיתתית פעילה (Hotspot Subnet: 192.168.137.0/24) — כל 5 הפיצ'רים פתוחים לניהול.
+        </span>
+    </div>
+
+    <!-- Feature Navigation Tabs -->
+    <nav class="feature-tabs">
+        <button class="tab-btn active" data-tab="tab-attendance" onclick="switchTab('tab-attendance')">
+            1️⃣ נוכחות חכמה (QR + ספירת ראשים והצלבה) <span class="main-pill">ראשי</span>
+        </button>
+        <button class="tab-btn" data-tab="tab-comments" onclick="switchTab('tab-comments')">
+            2️⃣ שאלות והערות (+1 לייק · חי/אופליין)
+        </button>
+        <button class="tab-btn" data-tab="tab-polls" onclick="switchTab('tab-polls')">
+            3️⃣ סקרים מהירים באתר (KISS Polls)
+        </button>
+        <button class="tab-btn" data-tab="tab-video" onclick="switchTab('tab-video')">
+            4️⃣ סיכום AI להקלטת שיעור (Video Summary)
+        </button>
+        <button class="tab-btn" data-tab="tab-homework" onclick="switchTab('tab-homework')">
+            5️⃣ בדיקה והשוואת מטלות בית (LLM Review)
+        </button>
+    </nav>
+
+    <main class="container">
+        <!-- Toast Alert Notification -->
+        <div id="toastBox" class="toast hidden"></div>
+
+        <!-- ================================================================
+             FEATURE 1: ATTENDANCE (HOTSPOT + QR + AI HEADCOUNT + CROSS-CHECK)
+             ================================================================ -->
+        <section id="tab-attendance" class="tab-panel active">
+            <!-- Metrics & Cross-Validation Summary Bar -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-label">קורס פעיל (רשימה דינמית)</div>
+                    <div id="statCourseName" class="stat-value-sm">טוען...</div>
+                    <div class="stat-sub">רשימת סטודנטים: <strong id="statRosterCount">0</strong></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">דיווחו עצמית (מאומתי Hotspot)</div>
+                    <div id="statReportedCount" class="stat-value">0</div>
+                    <div class="stat-sub">ניסיונות מרחוק שנחסמו: <strong id="statBlockedCount">0</strong></div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">ספירת ראשים אוטומטית בתמונה (AI)</div>
+                    <div id="statPhotoCount" class="stat-value">0</div>
+                    <div class="stat-sub">תיבות ממוספרות: <strong>#1 עד #<span id="statMaxBox">0</span></strong></div>
+                </div>
+                <div id="validationCard" class="stat-card validation-card">
+                    <div class="stat-label">סטטוס הצלבה (Cross-Validation)</div>
+                    <div id="statValidationStatus" class="stat-value-sm">ממתין...</div>
+                    <div id="statValidationDetails" class="stat-sub"></div>
+                </div>
+            </div>
+
+            <!-- STUDENT CHECK-IN CARD (Visible in Student Mode or alongside Lecturer Mode) -->
+            <div id="studentAttendanceCard" class="card highlight-card">
+                <div class="card-header">
+                    <h2>📲 דיווח נוכחות סטודנט (לאחר סריקת ה-QR בכיתה)</h2>
+                    <span id="studentNetBadge" class="badge badge-success">מחובר ל-Hotspot הכיתתי (192.168.137.x)</span>
+                </div>
+
+                <!-- Warning shown ONLY when student is in "Home / Cafeteria" mode -->
+                <div id="remoteLockNotice" class="remote-lock-alert hidden">
+                    <strong>🔒 גישת דיווח נוכחות נעולה מרחוק (`NetworkGuard`):</strong>
+                    אתה מחובר כעת מרשת חיצונית (בית / קפיטריה — כתובת IP חיצונית <code>84.108.22.91</code>) ולא מה-Hotspot של המרצה בכיתה.
+                    <br/>
+                    💡 <em>שים לב: פיצ'ר 5 (השוואת מטלות בית), פיצ'ר 4 (סיכום שיעור) ופיצ'ר 2 (הערות אופליין) פתוחים עבורך באופן מלא מהבית!</em>
+                </div>
+
+                <div class="checkin-form-grid">
+                    <div class="form-group">
+                        <label for="studentSelect">1. בחר את שמך מרשימת הסטודנטים הדינמית:</label>
+                        <select id="studentSelect" class="input-control"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="seatBoxInput">2. בחר מספר תיבה מהתמונה (או לחץ ישירות על עצמך בתמונה למטה!):</label>
+                        <input id="seatBoxInput" type="number" min="1" max="100" value="1" class="input-control" />
+                    </div>
+                    <div class="form-group checkbox-group">
+                        <label class="checkbox-label">
+                            <input id="presentCheckbox" type="checkbox" checked />
+                            <span>אני נוכח/ת פיזית בכיתה ומאשר/ת את מיקומי בתמונה</span>
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        <button class="btn btn-primary btn-block" onclick="submitStudentCheckIn()">
+                            ✅ סמן נוכחות ואמת מול התמונה
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="two-col-grid">
+                <!-- LEFT COLUMN: Classroom Photo with Interactive Numbered Boxes (#1..#36) -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>📸 תמונת הכיתה וספירת ראשים אוטומטית (לחץ על תיבה # לבחירת מושב)</h2>
+                        <div class="lecturer-only btn-row">
+                            <label class="btn btn-outline btn-sm">
+                                📤 העלה תמונת כיתה חדשה
+                                <input id="photoUploadInput" type="file" accept="image/*" hidden onchange="uploadClassroomPhoto(event)" />
+                            </label>
+                            <button class="btn btn-outline btn-sm" onclick="reloadDemoPhoto()">
+                                🔄 טען תמונת כיתת אריאל (36 סטודנטים)
+                            </button>
+                        </div>
+                    </div>
+                    <p class="helper-text">
+                        כל סטודנט שזוהה על ידי המודל מסומן בתיבה ירוקה ממוספרת (<code>#1</code> עד <code>#36</code>).
+                        <strong>ניתן ללחוץ ישירות על כל תיבה ירוקה בתמונה</strong> כדי לבחור את המושב שלך!
+                    </p>
+                    <div class="photo-wrapper">
+                        <img id="classroomPhotoImg" src="" alt="Annotated Classroom Photo" onclick="handlePhotoClick(event)" />
+                    </div>
+                    <div id="selectedBoxBanner" class="selected-box-banner">
+                        🎯 תיבה נבחרת בתמונה: <strong>#1</strong> (לחץ על דמות בתמונה כדי לשנות)
+                    </div>
+                </div>
+
+                <!-- RIGHT COLUMN: Lecturer Controls, Dynamic Roster Upload, QR Code & Spreadsheet Export -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>👨‍🏫 ניהול סשן מרצה, QR ל-Hotspot, רשימה דינמית וייצוא לאקסל</h2>
+                    </div>
+
+                    <div class="qr-panel">
+                        <div id="qrSvgContainer" class="qr-box"></div>
+                        <div class="qr-info">
+                            <div><strong>מזהה סשן:</strong> <code id="sessionIdText">-</code></div>
+                            <div><strong>כתובת Hotspot כיתתית:</strong> <code id="hotspotUrlText">-</code></div>
+                            <p class="helper-text">
+                                הסטודנטים בכיתה מתחברים ל-Hotspot של המרצה, סורקים את ה-QR, ומסמנים את עצמם.
+                            </p>
+                            <div class="btn-row">
+                                <button class="btn btn-success btn-sm" onclick="downloadAttendanceCSV()">
+                                    📊 הורד גיליון נוכחות (Excel / CSV)
+                                </button>
+                                <button class="btn btn-outline btn-sm" onclick="startNewSession()">
+                                    🔄 איפוס ופתיחת סשן חדש
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <hr class="divider" />
+
+                    <!-- Demo Quick Simulation Controls -->
+                    <div class="demo-actions-box">
+                        <h3>⚡ כפתורי הדגמה מהירה לדמו בכיתה (10 דקות):</h3>
+                        <div class="btn-row">
+                            <button class="btn btn-primary btn-sm" onclick="simulateScenario('match')">
+                                ✅ הדמיית התאמה מלאה (36/36 דיווחו ב-Hotspot)
+                            </button>
+                            <button class="btn btn-warning btn-sm" onclick="simulateScenario('collision')">
+                                ⚠️ הדמיית התנגשות מושבים (2 סטודנטים על תיבה #5)
+                            </button>
+                            <button class="btn btn-danger btn-sm" onclick="simulateRemoteSpoofAttempt()">
+                                🚫 הדמיית ניסיון זיוף מהבית / קפיטריה (נחסם!)
+                            </button>
+                        </div>
+                    </div>
+
+                    <hr class="divider" />
+
+                    <!-- Dynamic Roster Management (Not fixed to one class!) -->
+                    <div class="roster-mgmt-box">
+                        <h3>📋 ניהול רשימת סטודנטים דינמית (מתאים לכל כיתה וקורס):</h3>
+                        <div class="btn-row">
+                            <button class="btn btn-outline btn-sm" onclick="loadPresetRoster('oop')">
+                                טען קורס OOP (36 סטודנטים)
+                            </button>
+                            <button class="btn btn-outline btn-sm" onclick="loadPresetRoster('algorithms')">
+                                טען קורס אלגוריתמים (10 סטודנטים)
+                            </button>
+                            <label class="btn btn-outline btn-sm">
+                                📂 העלה קובץ CSV של כל כיתה...
+                                <input type="file" accept=".csv,.txt" hidden onchange="uploadCustomRosterCSV(event)" />
+                            </label>
+                        </div>
+                        <div class="inline-add-student">
+                            <input id="newStudentName" type="text" placeholder="הוסף סטודנט דינמית (שם מלא)..." class="input-control" />
+                            <input id="newStudentGroup" type="text" placeholder="קבוצה (אופציונלי)" class="input-control input-sm" />
+                            <button class="btn btn-outline btn-sm" onclick="addDynamicStudent()">➕ הוסף לרשימה</button>
+                        </div>
+                    </div>
+
+                    <!-- Attendance Roster & Live Status Table -->
+                    <div class="table-scroll">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>מזהה</th>
+                                    <th>שם סטודנט</th>
+                                    <th>קבוצה</th>
+                                    <th>סטטוס נוכחות</th>
+                                    <th>תיבה בתמונה</th>
+                                    <th>אימות רשת (IP)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="attendanceTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================================================================
+             FEATURE 2: REAL-TIME & OFFLINE COMMENTS / SUGGESTIONS (+1 UPVOTES)
+             ================================================================ -->
+        <section id="tab-comments" class="tab-panel">
+            <div class="two-col-grid">
+                <div class="card">
+                    <h2>💬 שליחת שאלה, הערה או הצעה (בזמן אמת בשיעור או אופליין מהבית)</h2>
+                    <p class="helper-text">
+                        פתוח גם בכיתה וגם מהבית! ניתן לשלוח עם שם או באופן אנונימי, ולדרג (<code>+1</code>) שאלות של סטודנטים אחרים.
+                    </p>
+                    <div class="form-group">
+                        <label for="commentAuthor">שם הסטודנט (יוסתר אם תבחר אנונימי):</label>
+                        <input id="commentAuthor" type="text" value="עידן כהן" class="input-control" />
+                    </div>
+                    <div class="form-group">
+                        <label for="commentText">תוכן השאלה / ההצעה למרצה:</label>
+                        <textarea id="commentText" rows="3" placeholder="כתוב כאן שאלה על החומר או הצעה לשיפור..." class="input-control"></textarea>
+                    </div>
+                    <div class="form-row-between">
+                        <label class="checkbox-label">
+                            <input id="commentAnon" type="checkbox" />
+                            <span>שלח באופן אנונימי (Anonymous)</span>
+                        </label>
+                        <button class="btn btn-primary" onclick="submitComment()">🚀 פרסם הערה ללוח</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2>🔥 לוח שאלות והצעות הכיתה (מדורג לפי +1 לייקים)</h2>
+                    </div>
+                    <div id="commentsListContainer" class="comments-list"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================================================================
+             FEATURE 3: ON-THE-SPOT IN-APP KISS POLLS
+             ================================================================ -->
+        <section id="tab-polls" class="tab-panel">
+            <div class="two-col-grid">
+                <!-- Student & Live Poll Display -->
+                <div class="card highlight-card">
+                    <div class="card-header">
+                        <h2>📊 סקר חי באתר (מופיע ישירות בדפדפן — ללא התראות חיצוניות)</h2>
+                        <span class="badge badge-primary">KISS Live Poll</span>
+                    </div>
+                    <div id="activePollContainer"></div>
+                </div>
+
+                <!-- Lecturer Instant Poll Creator -->
+                <div class="card">
+                    <h2>⚡ יצירת סקר מהיר למרצה (בקליק אחד או בהתאמה אישית)</h2>
+                    <p class="helper-text">בחר תבנית מוכנה להפעלה מיידית בכיתה או כתוב סקר חדש:</p>
+                    <div class="btn-row">
+                        <button class="btn btn-primary btn-sm" onclick="launchPresetPoll('comprehension')">
+                            🎯 סקר הבנת הנושא האחרון
+                        </button>
+                        <button class="btn btn-outline btn-sm" onclick="launchPresetPoll('pace')">
+                            ⏱️ סקר קצב ההרצאה
+                        </button>
+                        <button class="btn btn-outline btn-sm" onclick="launchPresetPoll('design_choice')">
+                            🏛️ סקר בחירת Design Pattern
+                        </button>
+                    </div>
+                    <hr class="divider" />
+                    <h3>יצירת סקר מותאם אישית:</h3>
+                    <div class="form-group">
+                        <label for="customPollQuestion">שאלת הסקר:</label>
+                        <input id="customPollQuestion" type="text" placeholder="למשל: האם תרצו שנפתור עוד דוגמת קוד?" class="input-control" />
+                    </div>
+                    <div class="form-group">
+                        <label for="customPollOptions">אפשרויות תשובה (מופרדות בפסיק):</label>
+                        <input id="customPollOptions" type="text" value="כן, בטח!, אפשר להמשיך לנושא הבא, רק חזרה קצרה" class="input-control" />
+                    </div>
+                    <button class="btn btn-success" onclick="launchCustomPoll()">🚀 הפעל סקר חדש באתר</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================================================================
+             FEATURE 4: ML / LLM CLASS VIDEO & TRANSCRIPT SUMMARY
+             ================================================================ -->
+        <section id="tab-video" class="tab-panel">
+            <div class="two-col-grid">
+                <div class="card">
+                    <h2>🎬 מחולל סיכום שיעור חכם מבוסס LLM (Zoom / Meet / Classroom)</h2>
+                    <p class="helper-text">
+                        מפיק סיכום הנדסי מובנה להקלטת השיעור (מושגי מפתח, שאלות שעלו בכיתה ומשימות לבית) — איכותי וממוקד הרבה יותר מהסיכום האוטומטי הגנרי של זום.
+                    </p>
+                    <div class="form-group">
+                        <label for="videoTitleInput">כותרת השיעור המוקלט:</label>
+                        <input id="videoTitleInput" type="text" value="הרצאה 5 — עקרונות SOLID וארכיטקטורת Web (Zoom Recording)" class="input-control" />
+                    </div>
+                    <div class="form-group">
+                        <label for="videoTranscriptInput">תמלול השיעור / תקציר וידאו (או העלה קובץ `.txt` / `.vtt`):</label>
+                        <textarea id="videoTranscriptInput" rows="6" class="input-control" placeholder="הדבק כאן את תמלול ההקלטה או לחץ על כפתור טעינת תמלול הדוגמה..."></textarea>
+                    </div>
+                    <div class="btn-row">
+                        <button class="btn btn-outline btn-sm" onclick="loadSampleTranscript()">
+                            📄 טען תמלול הקלטת זום לדוגמה
+                        </button>
+                        <button class="btn btn-primary" onclick="generateVideoSummary()">
+                            ✨ הפק סיכום שיעור מובנה (LLM)
+                        </button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h2>📚 סיכומי שיעורים זמינים לסטודנטים ולמרצה (פתוח גם מהבית)</h2>
+                    <div id="summariesContainer"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================================================================
+             FEATURE 5: DEEP LLM HOMEWORK REVIEW & CROSS-STUDENT COMPARISON
+             ================================================================ -->
+        <section id="tab-homework" class="tab-panel">
+            <div class="card highlight-card">
+                <div class="card-header">
+                    <h2>🧠 סקירת עומק למטלות (LLM Deep Review) והשוואה כיתתית בין סטודנטים</h2>
+                    <span class="badge badge-success">🏠 פתוח לגישה מלאה גם מהבית!</span>
+                </div>
+                <p class="helper-text">
+                    הזן קישור למאגר GitHub של מטלה כדי לקבל ביקורת עומק הנדסית (עיצוב OOP/OOD, מסמכי תכנון SRS/SoW, ואסטרטגיית בדיקות) ולהשוות מול שאר הגשות הכיתה.
+                </p>
+
+                <div class="homework-form-grid">
+                    <div class="form-group">
+                        <label for="hwStudentName">שם הסטודנט / הצוות:</label>
+                        <input id="hwStudentName" type="text" placeholder="למשל: צוות דלתא" class="input-control" />
+                    </div>
+                    <div class="form-group">
+                        <label for="hwRepoUrl">קישור למאגר המטלה ב-GitHub:</label>
+                        <input id="hwRepoUrl" type="text" placeholder="https://github.com/username/Ex2-Teaching-Tool" class="input-control" />
+                    </div>
+                    <div class="form-group">
+                        <button class="btn btn-primary btn-block" onclick="submitHomeworkReview()">
+                            🔍 נתח מאגר והשווה לכיתה
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Cohort Insight Banner -->
+                <div id="homeworkInsightBanner" class="insight-box"></div>
+
+                <!-- Side-by-Side Comparison Table -->
+                <div class="table-scroll">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>דירוג</th>
+                                <th>סטודנט / צוות</th>
+                                <th>מאגר GitHub</th>
+                                <th>ציון OOP וארכיטקטורה</th>
+                                <th>ציון תיעוד (SRS/SoW)</th>
+                                <th>ציון בדיקות (Tests)</th>
+                                <th>ציון משוקלל</th>
+                                <th>חוזקות ונקודות לשיפור (LLM Review)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="homeworkTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="/app.js"></script>
+</body>
+</html>
