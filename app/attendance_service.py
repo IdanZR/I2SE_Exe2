@@ -11,6 +11,7 @@ import uuid
 
 from app.models import AttendanceCheckIn, BoundingBox, ValidationReport
 from app.network_guard import NetworkAccessError, NetworkGuard
+from app.qr_encoder import generate_qr_svg
 from app.roster_service import RosterService
 
 
@@ -290,7 +291,8 @@ class AttendanceService:
     def get_session_state(self, base_url: str = "") -> Dict[str, Any]:
         """Return full attendance session state for the Lecturer and Student views."""
         ips = self.network_guard.detect_host_lan_ips()
-        hotspot_url = base_url or f"http://{ips['hotspot_ip']}:8000/?session={self.session_id}&token={self.session_token}"
+        pref_ip = ips.get("preferred_qr_ip", ips["hotspot_ip"])
+        qr_target_url = base_url or f"http://{pref_ip}:8000/?session={self.session_id}"
         report = self.cross_validate()
 
         claimed_boxes_map: Dict[int, List[str]] = {}
@@ -306,8 +308,9 @@ class AttendanceService:
             "created_at": self.created_at,
             "hotspot_ip": ips["hotspot_ip"],
             "lan_ip": ips["lan_ip"],
-            "qr_url": hotspot_url,
-            "qr_svg": self.generate_qr_like_svg(hotspot_url),
+            "preferred_qr_ip": pref_ip,
+            "qr_url": qr_target_url,
+            "qr_svg": self.generate_qr_like_svg(qr_target_url),
             "roster": [s.to_dict() for s in self.roster_service.get_roster()],
             "check_ins": [c.to_dict() for c in self.check_ins.values()],
             "photo_headcount": self.photo_headcount,
@@ -318,43 +321,6 @@ class AttendanceService:
         }
 
     @staticmethod
-    def generate_qr_like_svg(payload: str, size: int = 21) -> str:
-        digest = hashlib.sha256(payload.encode("utf-8")).digest()
-        grid = [[0 for _ in range(size)] for _ in range(size)]
-
-        def draw_finder(ox: int, oy: int) -> None:
-            for r in range(7):
-                for c in range(7):
-                    if r in (0, 6) or c in (0, 6) or (2 <= r <= 4 and 2 <= c <= 4):
-                        grid[oy + r][ox + c] = 1
-                    else:
-                        grid[oy + r][ox + c] = 0
-
-        draw_finder(0, 0)
-        draw_finder(size - 7, 0)
-        draw_finder(0, size - 7)
-
-        bit_idx = 0
-        for r in range(size):
-            for c in range(size):
-                if (r < 8 and c < 8) or (r < 8 and c >= size - 8) or (r >= size - 8 and c < 8):
-                    continue
-                byte_val = digest[(bit_idx // 8) % len(digest)]
-                grid[r][c] = (byte_val >> (bit_idx % 8)) & 1
-                bit_idx += 1
-
-        cell = 7
-        pad = 12
-        total_px = size * cell + pad * 2
-        rects = [
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {total_px} {total_px}" width="130" height="130">',
-            f'<rect width="{total_px}" height="{total_px}" rx="10" fill="#ffffff"/>',
-        ]
-        for r in range(size):
-            for c in range(size):
-                if grid[r][c]:
-                    x = pad + c * cell
-                    y = pad + r * cell
-                    rects.append(f'<rect x="{x}" y="{y}" width="{cell}" height="{cell}" fill="#0f172a"/>')
-        rects.append("</svg>")
-        return "".join(rects)
+    def generate_qr_like_svg(payload: str, size: int = 165) -> str:
+        """Render a standards-compliant ISO/IEC 18004 QR code SVG scannable by any smartphone camera."""
+        return generate_qr_svg(payload, pixel_size=size)

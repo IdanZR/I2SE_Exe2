@@ -17,6 +17,7 @@ class NetworkGuard:
     DEFAULT_CLASSROOM_SUBNETS = (
         "192.168.137.0/24",  # Windows Mobile Hotspot default subnet
         "172.20.10.0/24",    # macOS / iOS Hotspot subnet
+        "172.16.0.0/12",     # Private LAN / Hotspot Class B range
         "192.168.43.0/24",   # Android Hotspot subnet
         "192.168.0.0/16",    # Local classroom router LAN
         "10.0.0.0/8",        # Private LAN subnet
@@ -79,16 +80,41 @@ class NetworkGuard:
 
     @staticmethod
     def detect_host_lan_ips() -> Dict[str, str]:
-        """Detect the lecturer laptop's local LAN and Hotspot IPv4 addresses for QR code generation."""
-        result = {"hotspot_ip": "192.168.137.1", "lan_ip": "127.0.0.1"}
+        """Detect the lecturer laptop's active LAN and Hotspot IPv4 addresses for QR code generation."""
+        result = {
+            "hotspot_ip": "192.168.137.1",
+            "lan_ip": "127.0.0.1",
+            "preferred_qr_ip": "127.0.0.1",
+        }
+        hotspot_active = False
         try:
             hostname = socket.gethostname()
             _, _, ips = socket.gethostbyname_ex(hostname)
             for ip in ips:
                 if ip.startswith("192.168.137."):
                     result["hotspot_ip"] = ip
+                    hotspot_active = True
                 elif not ip.startswith("127."):
                     result["lan_ip"] = ip
         except Exception:
             pass
+
+        # Probe active outbound local interface IP (e.g. Wi-Fi adapter)
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.settimeout(0.2)
+            s.connect(("8.8.8.8", 80))
+            routed_ip = s.getsockname()[0]
+            s.close()
+            if routed_ip and not routed_ip.startswith("127."):
+                result["lan_ip"] = routed_ip
+        except Exception:
+            pass
+
+        if hotspot_active:
+            result["preferred_qr_ip"] = result["hotspot_ip"]
+        elif result["lan_ip"] != "127.0.0.1":
+            result["preferred_qr_ip"] = result["lan_ip"]
+        else:
+            result["preferred_qr_ip"] = result["hotspot_ip"]
         return result

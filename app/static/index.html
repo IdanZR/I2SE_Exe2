@@ -259,8 +259,19 @@
                         <div class="panel-box side-box">
                             <h2>קוד QR להקרנה בכיתה</h2>
                             <p class="box-sub">סשן פעיל: <code id="sessionIdText">-</code></p>
-                            <div id="qrSvgContainer" class="qr-holder"></div>
+                            <a id="qrLinkAnchor" href="#" target="_blank" rel="noopener" class="qr-holder" title="סרוק מהטלפון או לחץ לפתיחת הקישור">
+                                <div id="qrSvgContainer"></div>
+                            </a>
                             <div id="hotspotUrlText" class="qr-link-box dir-ltr">-</div>
+
+                            <div class="form-field" style="margin-top: 8px; text-align: right;">
+                                <label for="qrHostSelect">כתובת רשת מקודדת ב-QR:</label>
+                                <select id="qrHostSelect" class="input-std" onchange="changeQrHostMode(this.value)">
+                                    <option value="">זיהוי אוטומטי (Wi-Fi / Hotspot פעיל)</option>
+                                    <option value="192.168.137.1:8000">נקודה חמה ווינדוס (192.168.137.1:8000)</option>
+                                    <option value="127.0.0.1:8000">בדיקה מקומית במחשב (127.0.0.1:8000)</option>
+                                </select>
+                            </div>
 
                             <div class="side-section">
                                 <div class="side-title">כלי בדיקה והדמיה (לדמו):</div>

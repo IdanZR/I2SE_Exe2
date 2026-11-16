@@ -8,6 +8,7 @@ let selectedPinId = 1;
 let currentWizardStep = 1;
 let lecturerSubView = "photo"; // "photo" | "roster"
 let commentFilter = "all";
+let qrHostOverride = "";
 let pollTimer = null;
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -173,10 +174,11 @@ function switchLecturerSubView(view) {
 async function refreshState() {
     if (!currentUser) return;
     try {
-        const res = await fetch(
-            `/api/state?viewer_email=${encodeURIComponent(currentUser.email)}`,
-            { headers: { "X-User-Email": currentUser.email } }
-        );
+        const q = new URLSearchParams({ viewer_email: currentUser.email });
+        if (qrHostOverride) q.set("qr_host", qrHostOverride);
+        const res = await fetch(`/api/state?${q.toString()}`, {
+            headers: { "X-User-Email": currentUser.email },
+        });
         const data = await res.json();
         currentAppState = data;
         updatePassiveNetworkDisplay(data.is_classroom_network, data.client_ip);
@@ -184,6 +186,11 @@ async function refreshState() {
     } catch (err) {
         console.error("State sync error:", err);
     }
+}
+
+function changeQrHostMode(val) {
+    qrHostOverride = val || "";
+    refreshState();
 }
 
 function updatePassiveNetworkDisplay(isClassroomNet, clientIp) {
@@ -275,6 +282,8 @@ function renderAttendance(att) {
     document.getElementById("sessionIdText").textContent = att.session_id;
     document.getElementById("hotspotUrlText").textContent = att.qr_url;
     document.getElementById("qrSvgContainer").innerHTML = att.qr_svg;
+    const qrAnchor = document.getElementById("qrLinkAnchor");
+    if (qrAnchor) qrAnchor.href = att.qr_url;
 
     // Set classroom photo on both Student and Lecturer image elements
     const stuImg = document.getElementById("studentPhotoImg");

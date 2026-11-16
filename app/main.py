@@ -226,8 +226,19 @@ class StateHandler(BaseAPIHandler):
     def get(self) -> None:
         client_ip = self.get_client_ip()
         viewer_email = self.get_viewer_email()
-        host_header = self.request.host or "192.168.137.1:8000"
-        base_url = f"{self.request.protocol}://{host_header}/?session={self.ctx.attendance_service.session_id}"
+        qr_host_override = self.get_argument("qr_host", default="").strip()
+        host_header = self.request.host or ""
+        ips = self.ctx.network_guard.detect_host_lan_ips()
+        pref_ip = ips.get("preferred_qr_ip", ips["lan_ip"])
+
+        if qr_host_override:
+            effective_host = qr_host_override if ":" in qr_host_override else f"{qr_host_override}:8000"
+        elif not host_header or host_header.startswith("127.") or host_header.startswith("localhost"):
+            effective_host = f"{pref_ip}:8000"
+        else:
+            effective_host = host_header
+
+        base_url = f"{self.request.protocol}://{effective_host}/?session={self.ctx.attendance_service.session_id}"
         self.write_json({
             "client_ip": client_ip,
             "is_classroom_network": self.ctx.network_guard.is_classroom_network(client_ip),
