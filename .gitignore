@@ -1,0 +1,25 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables & API keys
+.env
+.env.local
+
+# IDE & OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runtime temporary uploads & SQLite runtime state (keep sample data & docs tracked)
+data/runtime/*.db
+data/uploads_tmp/
+*.Pt
+*.onnx
