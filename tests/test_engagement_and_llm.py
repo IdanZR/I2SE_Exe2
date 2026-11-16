@@ -1,4 +1,4 @@
-"""Unit tests for EngagementService (Q&A +1 Upvotes & KISS Polls) and LLMService (Video Summary & Homework Review)."""
+"""Unit tests for EngagementService (Q&A Toggleable Likes, 0 Initial Likes & Polls Unvote) and LLMService."""
 
 import unittest
 
@@ -11,32 +11,46 @@ class TestEngagementAndLLM(unittest.TestCase):
         self.engagement = EngagementService()
         self.llm = LLMService()
 
-    def test_live_and_offline_comments_with_upvotes(self) -> None:
+    def test_new_comments_start_with_zero_likes_and_support_like_toggle(self) -> None:
         c_live = self.engagement.add_comment(
             author="דניאל",
+            author_email="daniel@ariel.ac.il",
             text="שאלה מהכיתה על תרשים המחלקות",
             is_anonymous=False,
             mode="live",
         )
+        # Must start with 0 likes (no automatic self-like)
+        self.assertEqual(c_live.to_dict()["upvotes"], 0)
+
+        # First click adds like (+1)
+        self.engagement.upvote_comment(c_live.comment_id, voter_key="idan@ariel.ac.il", toggle=True)
+        self.assertEqual(c_live.to_dict(viewer_email="idan@ariel.ac.il")["upvotes"], 1)
+        self.assertTrue(c_live.to_dict(viewer_email="idan@ariel.ac.il")["liked_by_me"])
+
+        # Second click by same user removes like (-1)
+        self.engagement.upvote_comment(c_live.comment_id, voter_key="idan@ariel.ac.il", toggle=True)
+        self.assertEqual(c_live.to_dict(viewer_email="idan@ariel.ac.il")["upvotes"], 0)
+        self.assertFalse(c_live.to_dict(viewer_email="idan@ariel.ac.il")["liked_by_me"])
+
+    def test_live_and_offline_comments_sorting_by_upvotes(self) -> None:
         c_anon = self.engagement.add_comment(
             author="מאיה",
             text="שאלה אנונימית מהבית על מטלה 2",
             is_anonymous=True,
             mode="offline",
         )
-        self.assertEqual(c_live.to_dict()["author"], "דניאל")
         self.assertIn("אנונימי", c_anon.to_dict()["author"])
         self.assertEqual(c_anon.mode, "offline")
 
-        # Upvote c_anon multiple times by distinct voters so it bubbles up
+        # Upvote c_anon by 8 distinct voters so it bubbles to #1
         for v in ("v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"):
             self.engagement.upvote_comment(c_anon.comment_id, voter_key=v)
 
         comments = self.engagement.list_comments()
         self.assertEqual(comments[0]["comment_id"], c_anon.comment_id)
-        self.assertEqual(comments[0]["upvotes"], 9)
+        self.assertEqual(comments[0]["upvotes"], 8)
 
-    def test_in_app_kiss_poll_creation_and_single_vote_enforcement(self) -> None:
+    def test_in_app_kiss_poll_creation_vote_and_unvote(self) -> None:
         poll = self.engagement.create_poll(
             question="האם עקרון ה-KISS ברור?",
             options=["כן", "חלקית", "לא"],
@@ -45,14 +59,15 @@ class TestEngagementAndLLM(unittest.TestCase):
         self.engagement.vote_poll(poll.poll_id, "כן", voter_key="student_2")
         self.engagement.vote_poll(poll.poll_id, "חלקית", voter_key="student_3")
 
-        # Duplicate vote from same student_1 must raise ValueError
+        # In strict mode, duplicate vote raises ValueError
         with self.assertRaises(ValueError):
-            self.engagement.vote_poll(poll.poll_id, "לא", voter_key="student_1")
+            self.engagement.vote_poll(poll.poll_id, "לא", voter_key="student_1", allow_toggle_or_change=False)
 
-        active = self.engagement.get_active_poll()
-        self.assertIsNotNone(active)
-        self.assertEqual(active["total_votes"], 3)
-        self.assertAlmostEqual(active["percentages"]["כן"], 66.7, places=1)
+        # In interactive toggle mode, clicking the same option cancels the vote!
+        self.engagement.vote_poll(poll.poll_id, "כן", voter_key="student_1", allow_toggle_or_change=True)
+        active = self.engagement.get_active_poll(viewer_email="student_1")
+        self.assertFalse(active["has_voted"])
+        self.assertEqual(active["total_votes"], 2)
 
     def test_video_transcript_summarization(self) -> None:
         transcript = (

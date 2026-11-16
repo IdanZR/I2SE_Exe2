@@ -1,4 +1,4 @@
-"""EngagementService — Authenticated Q&A Board (1-Like-Per-Student, Categories, Lecturer Replies, Pinning) & KISS Polls."""
+"""EngagementService — University Discussion Board (Toggleable Single Like, 0 Initial Likes) & Polls (With Unvote)."""
 
 from __future__ import annotations
 
@@ -10,32 +10,32 @@ from app.models import CommentItem, Poll
 
 
 class EngagementService:
-    """Manages Feature 2 (Q&A / Suggestions Board) and Feature 3 (In-App KISS Polls)."""
+    """Manages Feature 2 (Q&A / Suggestions Board) and Feature 3 (In-App Polls)."""
 
     PRESET_POLLS = {
         "comprehension": {
-            "question": "עד כמה הנושא האחרון בשיעור ברור לכם?",
+            "question": "עד כמה הנושא האחרון שהוצג בהרצאה ברור?",
             "options": [
-                "ברור לגמרי — אפשר להתקדם!",
-                "מבין את הרוב, אשמח לדוגמה נוספת",
-                "קצת הלכתי לאיבוד — כדאי לחזור על הנקודה",
+                "ברור לחלוטין — ניתן להמשיך",
+                "מובן בחלקו — אשמח לדוגמה נוספת",
+                "נדרש הסבר נוסף על הנקודה האחרונה",
             ],
         },
         "pace": {
-            "question": "איך קצב ההרצאה כרגע?",
+            "question": "מה דעתכם על קצב התקדמות השיעור?",
             "options": [
-                "קצב מצוין ומאוזן",
-                "מהיר מדי — אשמח להאט",
-                "איטי מדי — אפשר להגביר קצב",
+                "קצב מתאים",
+                "מהיר מדי",
+                "איטי מדי",
             ],
         },
         "design_choice": {
-            "question": "איזה דפוס עיצוב (Design Pattern) הכי מתאים לבעיה שעל הלוח?",
+            "question": "איזה תבנית עיצוב (Design Pattern) מתאימה ביותר לבעיה שהוצגה?",
             "options": [
                 "Strategy / Dependency Injection",
-                "Observer / Event Bus",
+                "Observer",
                 "Factory Method",
-                "Singleton / Facade",
+                "Facade",
             ],
         },
     }
@@ -50,27 +50,35 @@ class EngagementService:
             comment_id="CMT-001",
             author="נועה לוי",
             author_email="noa@ariel.ac.il",
-            text="אפשר להסביר שוב למה הפרדנו את מחלקת NetworkGuard ממחלקת AttendanceService לפי עקרון ה-SRP?",
+            text="אפשר להסביר שוב מדוע הפרדנו את מחלקת NetworkGuard ממחלקת AttendanceService לפי עקרון ה-SRP?",
             category="שאלה על החומר",
             is_anonymous=False,
             mode="live",
             upvotes=7,
-            upvoters={"s1@ariel.ac.il", "s2@ariel.ac.il", "s3@ariel.ac.il", "s4@ariel.ac.il", "s5@ariel.ac.il", "s6@ariel.ac.il", "noa@ariel.ac.il"},
+            upvoters={
+                "s1@ariel.ac.il",
+                "s2@ariel.ac.il",
+                "s3@ariel.ac.il",
+                "s4@ariel.ac.il",
+                "s5@ariel.ac.il",
+                "s6@ariel.ac.il",
+                "s7@ariel.ac.il",
+            },
             resolved=False,
             pinned=False,
-            lecturer_reply="שאלה מצוינת! הפרדנו כדי שנוכל לאכוף את בדיקת ה-Hotspot רק על הנוכחות ולהשאיר את בדיקת המטלות פתוחה מהבית.",
+            lecturer_reply="הפרדנו את בדיקת הרשת כדי שרק נקודת הקצה של הנוכחות תדרוש Hotspot כיתתי, בעוד שכלי המטלות וסיכומי השיעור יישארו זמינים מהבית.",
             created_at=datetime.now().strftime("%H:%M"),
         )
         c2 = CommentItem(
             comment_id="CMT-002",
             author="דניאל מזרחי",
             author_email="daniel@ariel.ac.il",
-            text="הצעה: כדאי להעלות את תרשים ה-Sequence Diagram של ההצלבה גם ל-README הראשי לקראת ההגשה.",
+            text="מומלץ להוסיף קישור ישיר לתרשימי ה-Sequence Diagrams מתוך מסמך ה-README הראשי.",
             category="הצעה לשיפור",
             is_anonymous=True,
             mode="offline",
             upvotes=4,
-            upvoters={"u1@ariel.ac.il", "u2@ariel.ac.il", "u3@ariel.ac.il", "daniel@ariel.ac.il"},
+            upvoters={"u1@ariel.ac.il", "u2@ariel.ac.il", "u3@ariel.ac.il", "u4@ariel.ac.il"},
             resolved=False,
             pinned=False,
             created_at=datetime.now().strftime("%H:%M"),
@@ -94,9 +102,10 @@ class EngagementService:
         author_email: str = "",
         category: str = "שאלה על החומר",
     ) -> CommentItem:
+        """Create a new question/comment starting with 0 likes (no automatic self-like)."""
         clean_text = (text or "").strip()
         if not clean_text:
-            raise ValueError("תוכן השאלה או ההערה אינו יכול להיות ריק.")
+            raise ValueError("תוכן השאלה אינו יכול להיות ריק.")
 
         clean_author = (author or "").strip() or "סטודנט"
         clean_email = (author_email or clean_author).strip().lower()
@@ -109,8 +118,8 @@ class EngagementService:
             category=category or "שאלה על החומר",
             is_anonymous=bool(is_anonymous),
             mode="offline" if mode == "offline" else "live",
-            upvotes=1,
-            upvoters={clean_email},
+            upvotes=0,
+            upvoters=set(),
             resolved=False,
             pinned=False,
             created_at=datetime.now().strftime("%H:%M"),
@@ -122,22 +131,24 @@ class EngagementService:
         self,
         comment_id: str,
         voter_key: str,
-        strict_single_like: bool = False,
+        toggle: bool = True,
     ) -> CommentItem:
         """
-        Increment the +1 like counter on a comment (strictly 1 like per unique user email/voter_key).
+        Toggle or add a student's like on a question (max 1 like per student; clicking again removes the like).
         """
         if comment_id not in self._comments:
             raise KeyError(f"Comment '{comment_id}' not found.")
         item = self._comments[comment_id]
         voter = (voter_key or "").strip().lower()
         if not voter:
-            raise ValueError("נדרש זיהוי משתמש (Email) כדי לסמן לייק.")
+            raise ValueError("נדרש זיהוי משתמש לדירוג שאלה.")
 
         if voter in item.upvoters:
-            if strict_single_like:
-                raise ValueError("כבר סימנת לייק (+1) על שאלה זו! כל סטודנט יכול לסמן לייק פעם אחת בלבד.")
-            return item
+            if toggle:
+                item.upvoters.remove(voter)
+                item.upvotes = len(item.upvoters)
+                return item
+            raise ValueError("כבר דירגת שאלה זו.")
 
         item.upvoters.add(voter)
         item.upvotes = len(item.upvoters)
@@ -149,7 +160,6 @@ class EngagementService:
         lecturer_reply: str = "",
         toggle_pin: bool = False,
     ) -> CommentItem:
-        """Mark a student comment resolved/answered, attach lecturer reply, or pin to top."""
         if comment_id not in self._comments:
             raise KeyError(f"Comment '{comment_id}' not found.")
         item = self._comments[comment_id]
@@ -163,7 +173,6 @@ class EngagementService:
         return item
 
     def list_comments(self, viewer_email: str = "") -> List[Dict[str, Any]]:
-        """Return comments sorted by: pinned first, unresolved second, then descending by +1 likes."""
         ordered = sorted(
             self._comments.values(),
             key=lambda c: (not c.pinned, c.resolved, -len(c.upvoters), c.comment_id),
@@ -171,7 +180,7 @@ class EngagementService:
         return [c.to_dict(viewer_email=viewer_email) for c in ordered]
 
     # ------------------------------------------------------------------
-    # Feature 3: On-the-Spot In-App KISS Polls
+    # Feature 3: On-the-Spot In-App Polls (With Vote Cancellation / Change)
     # ------------------------------------------------------------------
 
     def create_poll(
@@ -182,9 +191,9 @@ class EngagementService:
         clean_q = (question or "").strip()
         clean_opts = [o.strip() for o in (options or []) if o and o.strip()]
         if not clean_q:
-            raise ValueError("Poll question cannot be empty.")
+            raise ValueError("שאלת הסקר אינה יכולה להיות ריקה.")
         if len(clean_opts) < 2:
-            raise ValueError("Poll must have at least 2 options.")
+            raise ValueError("סקר חייב להכיל לפחות 2 אפשרויות.")
 
         for existing in self._polls.values():
             existing.is_active = False
@@ -209,20 +218,61 @@ class EngagementService:
         tpl = self.PRESET_POLLS[preset_key]
         return self.create_poll(question=tpl["question"], options=tpl["options"])
 
-    def vote_poll(self, poll_id: str, option: str, voter_key: str) -> Poll:
+    def vote_poll(
+        self,
+        poll_id: str,
+        option: Optional[str],
+        voter_key: str,
+        allow_toggle_or_change: bool = False,
+    ) -> Poll:
+        """
+        Record, change, or cancel a student's vote in an active poll.
+        - When allow_toggle_or_change=True (used by the interactive UI):
+          clicking the same option (or passing option="" / cancel=True) removes the vote;
+          clicking a different option switches the vote.
+        - When allow_toggle_or_change=False (strict unit test mode):
+          voting twice raises ValueError.
+        """
         if poll_id not in self._polls:
             raise KeyError(f"Poll '{poll_id}' not found.")
         poll = self._polls[poll_id]
         if not poll.is_active:
-            raise ValueError("הסקר הזה נסגר להצבעה.")
-        if option not in poll.votes:
-            raise ValueError(f"אפשרות הצבעה לא חוקית: {option}")
+            raise ValueError("הסקר סגור להצבעה.")
 
         voter = (voter_key or "").strip().lower()
         if not voter:
             raise ValueError("נדרש זיהוי סטודנט להצבעה.")
+
+        # Explicit unvote / cancel vote
+        if not option:
+            if voter in poll.voters:
+                prev_opt = poll.voter_choices.pop(voter, None)
+                poll.voters.remove(voter)
+                if prev_opt and prev_opt in poll.votes and poll.votes[prev_opt] > 0:
+                    poll.votes[prev_opt] -= 1
+            return poll
+
+        if option not in poll.votes:
+            raise ValueError(f"אפשרות הצבעה לא קיימת: {option}")
+
         if voter in poll.voters:
-            raise ValueError("כבר הצבעת בסקר זה! כל סטודנט רשאי להצביע פעם אחת בלבד.")
+            if not allow_toggle_or_change:
+                raise ValueError("כבר הצבעת בסקר זה.")
+            prev_opt = poll.voter_choices.get(voter)
+            if prev_opt == option:
+                # Clicking the same option cancels the vote!
+                poll.voters.remove(voter)
+                poll.voter_choices.pop(voter, None)
+                if poll.votes[option] > 0:
+                    poll.votes[option] -= 1
+                return poll
+            else:
+                # Switch vote to the new option
+                if prev_opt and prev_opt in poll.votes and poll.votes[prev_opt] > 0:
+                    poll.votes[prev_opt] -= 1
+                poll.voter_choices[voter] = option
+                poll.votes[option] += 1
+                return poll
 
         poll.voters.add(voter)
         poll.voter_choices[voter] = option

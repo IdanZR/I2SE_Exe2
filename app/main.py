@@ -469,17 +469,17 @@ class CommentsHandler(BaseAPIHandler):
 
 
 class CommentUpvoteHandler(BaseAPIHandler):
-    """POST /api/comments/upvote — +1 upvote a comment (strictly 1 like per student email!)."""
+    """POST /api/comments/upvote — Toggle +1/-1 like on a comment for the logged-in user."""
 
     def post(self) -> None:
         body = self.get_json_body()
         voter_key = (body.get("voter_key", "") or self.get_viewer_email()).strip().lower()
-        strict = bool(body.get("strict", True))
+        toggle = not bool(body.get("strict", False))
         try:
             item = self.ctx.engagement_service.upvote_comment(
                 comment_id=body.get("comment_id", ""),
                 voter_key=voter_key,
-                strict_single_like=strict,
+                toggle=toggle,
             )
             self.write_json({
                 "ok": True,
@@ -536,16 +536,18 @@ class PollsHandler(BaseAPIHandler):
 
 
 class PollVoteHandler(BaseAPIHandler):
-    """POST /api/polls/vote — Submit a student vote in the active in-app KISS poll (1 vote per student email)."""
+    """POST /api/polls/vote — Submit, change, or cancel a student vote in the active poll."""
 
     def post(self) -> None:
         body = self.get_json_body()
         voter_key = (body.get("voter_key", "") or self.get_viewer_email()).strip().lower()
+        option = None if body.get("cancel") else body.get("option", "")
         try:
             poll = self.ctx.engagement_service.vote_poll(
                 poll_id=body.get("poll_id", ""),
-                option=body.get("option", ""),
+                option=option,
                 voter_key=voter_key,
+                allow_toggle_or_change=True,
             )
             self.write_json({
                 "ok": True,
