@@ -473,12 +473,12 @@ def main(port: int = 8000) -> None:
     app = create_app()
     app.listen(port, address="0.0.0.0")
     ips = NetworkGuard.detect_host_lan_ips()
-    print("=" * 68)
-    print("🎓 I2SE Ex2 — KISS Web-Based Teaching Tool is RUNNING!")
-    print(f"   • Local Lecturer Dashboard : http://127.0.0.1:{port}")
-    print(f"   • Classroom Hotspot URL    : http://{ips['hotspot_ip']}:{port}")
-    print(f"   • Local Network URL        : http://{ips['lan_ip']}:{port}")
-    print("=" * 68)
+    print("=" * 68, flush=True)
+    print("[OK] I2SE Ex2 - KISS Web-Based Teaching Tool is RUNNING!", flush=True)
+    print(f"   * Local Lecturer Dashboard : http://127.0.0.1:{port}", flush=True)
+    print(f"   * Classroom Hotspot URL    : http://{ips['hotspot_ip']}:{port}", flush=True)
+    print(f"   * Local Network URL        : http://{ips['lan_ip']}:{port}", flush=True)
+    print("=" * 68, flush=True)
     tornado.ioloop.IOLoop.current().start()
 
 
