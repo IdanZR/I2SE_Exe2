@@ -73,3 +73,23 @@ To support both strict physical attendance verification in the classroom and ful
 | **7 & 8** | Main Software Components, Class Diagrams & Sequence Diagrams | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
 | **9** | Testing Strategy (mapped to software components & classes) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
 | **10–12** | KISS Web Application Demo & Conclusion / Results | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
+
+---
+
+## 5. Quickstart: Running the Web App & Automated Tests
+
+### Launch the KISS Web Application (To-Do #10 & #11)
+From the `Ex2_Teaching_Tool` directory:
+
+```powershell
+python -m app.main
+```
+
+Then open **`http://127.0.0.1:8000`** in your browser (or scan the projected QR code from a smartphone connected to the lecturer's Hotspot `http://192.168.137.1:8000`).
+
+### Run the Automated Unit & Integration Test Suite (To-Do #9)
+
+```powershell
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
