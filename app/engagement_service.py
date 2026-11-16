@@ -1,4 +1,4 @@
-"""EngagementService — Real-Time/Offline Student Comments (+1 Upvotes) & On-the-Spot In-App KISS Polls."""
+"""EngagementService — Authenticated Q&A Board (1-Like-Per-Student, Categories, Lecturer Replies, Pinning) & KISS Polls."""
 
 from __future__ import annotations
 
@@ -14,19 +14,19 @@ class EngagementService:
 
     PRESET_POLLS = {
         "comprehension": {
-            "question": "עד כמה הנושא האחרון בשיעור ברור לכם? (Comprehension Check)",
+            "question": "עד כמה הנושא האחרון בשיעור ברור לכם?",
             "options": [
-                "ברור לגמרי — אפשר להתקדם! (Clear)",
-                "מבין את הרוב, אשמח לדוגמה נוספת (Need 1 Example)",
-                "קצת הלכתי לאיבוד — כדאי לחזור על הנקודה (Need Recap)",
+                "ברור לגמרי — אפשר להתקדם!",
+                "מבין את הרוב, אשמח לדוגמה נוספת",
+                "קצת הלכתי לאיבוד — כדאי לחזור על הנקודה",
             ],
         },
         "pace": {
-            "question": "איך קצב ההרצאה כרגע? (Lecture Pace)",
+            "question": "איך קצב ההרצאה כרגע?",
             "options": [
-                "קצב מצוין (Just Right)",
-                "מהיר מדי — אשמח להאט (Too Fast)",
-                "איטי מדי — אפשר להגביר קצב (Too Slow)",
+                "קצב מצוין ומאוזן",
+                "מהיר מדי — אשמח להאט",
+                "איטי מדי — אפשר להגביר קצב",
             ],
         },
         "design_choice": {
@@ -46,27 +46,33 @@ class EngagementService:
         self._seed_initial_data()
 
     def _seed_initial_data(self) -> None:
-        """Seed realistic initial classroom comments and an active KISS poll for immediate demo readiness."""
         c1 = CommentItem(
             comment_id="CMT-001",
-            author="נועה כהן",
-            text="אפשר להסביר שוב למה הפרדנו את ה-NetworkGuard ממחלקת ה-AttendanceService לפי עקרון ה-SRP?",
+            author="נועה לוי",
+            author_email="noa@ariel.ac.il",
+            text="אפשר להסביר שוב למה הפרדנו את מחלקת NetworkGuard ממחלקת AttendanceService לפי עקרון ה-SRP?",
+            category="שאלה על החומר",
             is_anonymous=False,
             mode="live",
             upvotes=7,
-            upvoters={"s1", "s2", "s3", "s4", "s5", "s6", "s7"},
+            upvoters={"s1@ariel.ac.il", "s2@ariel.ac.il", "s3@ariel.ac.il", "s4@ariel.ac.il", "s5@ariel.ac.il", "s6@ariel.ac.il", "noa@ariel.ac.il"},
             resolved=False,
+            pinned=False,
+            lecturer_reply="שאלה מצוינת! הפרדנו כדי שנוכל לאכוף את בדיקת ה-Hotspot רק על הנוכחות ולהשאיר את בדיקת המטלות פתוחה מהבית.",
             created_at=datetime.now().strftime("%H:%M"),
         )
         c2 = CommentItem(
             comment_id="CMT-002",
-            author="סטודנט",
+            author="דניאל מזרחי",
+            author_email="daniel@ariel.ac.il",
             text="הצעה: כדאי להעלות את תרשים ה-Sequence Diagram של ההצלבה גם ל-README הראשי לקראת ההגשה.",
+            category="הצעה לשיפור",
             is_anonymous=True,
             mode="offline",
             upvotes=4,
-            upvoters={"s1", "s2", "s3", "s4"},
+            upvoters={"u1@ariel.ac.il", "u2@ariel.ac.il", "u3@ariel.ac.il", "daniel@ariel.ac.il"},
             resolved=False,
+            pinned=False,
             created_at=datetime.now().strftime("%H:%M"),
         )
         self._comments[c1.comment_id] = c1
@@ -85,56 +91,84 @@ class EngagementService:
         text: str,
         is_anonymous: bool = False,
         mode: str = "live",
+        author_email: str = "",
+        category: str = "שאלה על החומר",
     ) -> CommentItem:
-        """Create a new student comment or suggestion (in real-time or offline from home)."""
         clean_text = (text or "").strip()
         if not clean_text:
-            raise ValueError("תוכן ההערה או השאלה אינו יכול להיות ריק (Comment text is required).")
+            raise ValueError("תוכן השאלה או ההערה אינו יכול להיות ריק.")
 
         clean_author = (author or "").strip() or "סטודנט"
+        clean_email = (author_email or clean_author).strip().lower()
         cid = "CMT-" + uuid.uuid4().hex[:6].upper()
         item = CommentItem(
             comment_id=cid,
             author=clean_author,
+            author_email=clean_email,
             text=clean_text,
+            category=category or "שאלה על החומר",
             is_anonymous=bool(is_anonymous),
             mode="offline" if mode == "offline" else "live",
             upvotes=1,
-            upvoters={clean_author},
+            upvoters={clean_email},
             resolved=False,
+            pinned=False,
             created_at=datetime.now().strftime("%H:%M"),
         )
         self._comments[cid] = item
         return item
 
-    def upvote_comment(self, comment_id: str, voter_key: str) -> CommentItem:
-        """Increment the +1 upvote counter on a comment (once per distinct voter_key)."""
+    def upvote_comment(
+        self,
+        comment_id: str,
+        voter_key: str,
+        strict_single_like: bool = False,
+    ) -> CommentItem:
+        """
+        Increment the +1 like counter on a comment (strictly 1 like per unique user email/voter_key).
+        """
         if comment_id not in self._comments:
             raise KeyError(f"Comment '{comment_id}' not found.")
         item = self._comments[comment_id]
-        voter = (voter_key or "").strip() or uuid.uuid4().hex
-        if voter not in item.upvoters:
-            item.upvoters.add(voter)
-            item.upvotes = len(item.upvoters)
+        voter = (voter_key or "").strip().lower()
+        if not voter:
+            raise ValueError("נדרש זיהוי משתמש (Email) כדי לסמן לייק.")
+
+        if voter in item.upvoters:
+            if strict_single_like:
+                raise ValueError("כבר סימנת לייק (+1) על שאלה זו! כל סטודנט יכול לסמן לייק פעם אחת בלבד.")
+            return item
+
+        item.upvoters.add(voter)
+        item.upvotes = len(item.upvoters)
         return item
 
-    def resolve_comment(self, comment_id: str, lecturer_reply: str = "") -> CommentItem:
-        """Mark a student comment as resolved/answered by the lecturer."""
+    def resolve_comment(
+        self,
+        comment_id: str,
+        lecturer_reply: str = "",
+        toggle_pin: bool = False,
+    ) -> CommentItem:
+        """Mark a student comment resolved/answered, attach lecturer reply, or pin to top."""
         if comment_id not in self._comments:
             raise KeyError(f"Comment '{comment_id}' not found.")
         item = self._comments[comment_id]
-        item.resolved = not item.resolved
-        if lecturer_reply and lecturer_reply.strip():
+        if toggle_pin:
+            item.pinned = not item.pinned
+        elif lecturer_reply and lecturer_reply.strip():
             item.lecturer_reply = lecturer_reply.strip()
+            item.resolved = True
+        else:
+            item.resolved = not item.resolved
         return item
 
-    def list_comments(self) -> List[Dict[str, Any]]:
-        """Return comments sorted by unresolved first, then descending by +1 upvotes."""
+    def list_comments(self, viewer_email: str = "") -> List[Dict[str, Any]]:
+        """Return comments sorted by: pinned first, unresolved second, then descending by +1 likes."""
         ordered = sorted(
             self._comments.values(),
-            key=lambda c: (c.resolved, -c.upvotes, c.comment_id),
+            key=lambda c: (not c.pinned, c.resolved, -len(c.upvoters), c.comment_id),
         )
-        return [c.to_dict() for c in ordered]
+        return [c.to_dict(viewer_email=viewer_email) for c in ordered]
 
     # ------------------------------------------------------------------
     # Feature 3: On-the-Spot In-App KISS Polls
@@ -145,7 +179,6 @@ class EngagementService:
         question: str,
         options: List[str],
     ) -> Poll:
-        """Create a new active poll inside the web application and deactivate older polls."""
         clean_q = (question or "").strip()
         clean_opts = [o.strip() for o in (options or []) if o and o.strip()]
         if not clean_q:
@@ -163,6 +196,7 @@ class EngagementService:
             options=clean_opts,
             votes={opt: 0 for opt in clean_opts},
             voters=set(),
+            voter_choices={},
             is_active=True,
             created_at=datetime.now().strftime("%H:%M:%S"),
         )
@@ -170,39 +204,36 @@ class EngagementService:
         return poll
 
     def create_preset_poll(self, preset_key: str) -> Poll:
-        """Create an on-the-spot poll from one of the built-in 1-click KISS templates."""
         if preset_key not in self.PRESET_POLLS:
             raise KeyError(f"Unknown preset poll key: {preset_key}")
         tpl = self.PRESET_POLLS[preset_key]
         return self.create_poll(question=tpl["question"], options=tpl["options"])
 
     def vote_poll(self, poll_id: str, option: str, voter_key: str) -> Poll:
-        """Record a student's vote in an active poll (enforces one vote per student per poll)."""
         if poll_id not in self._polls:
             raise KeyError(f"Poll '{poll_id}' not found.")
         poll = self._polls[poll_id]
         if not poll.is_active:
-            raise ValueError("הסקר הזה כבר נסגר להצבעה (Poll is closed).")
+            raise ValueError("הסקר הזה נסגר להצבעה.")
         if option not in poll.votes:
             raise ValueError(f"אפשרות הצבעה לא חוקית: {option}")
 
-        voter = (voter_key or "").strip()
+        voter = (voter_key or "").strip().lower()
         if not voter:
-            raise ValueError("Voter identifier is required.")
+            raise ValueError("נדרש זיהוי סטודנט להצבעה.")
         if voter in poll.voters:
-            raise ValueError("כבר הצבעת בסקר זה! (You have already voted in this poll).")
+            raise ValueError("כבר הצבעת בסקר זה! כל סטודנט רשאי להצביע פעם אחת בלבד.")
 
         poll.voters.add(voter)
+        poll.voter_choices[voter] = option
         poll.votes[option] += 1
         return poll
 
-    def get_active_poll(self) -> Optional[Dict[str, Any]]:
-        """Return the currently active poll for the Student and Lecturer views."""
+    def get_active_poll(self, viewer_email: str = "") -> Optional[Dict[str, Any]]:
         for poll in reversed(list(self._polls.values())):
             if poll.is_active:
-                return poll.to_dict()
+                return poll.to_dict(viewer_email=viewer_email)
         return None
 
-    def list_polls(self) -> List[Dict[str, Any]]:
-        """Return all polls (newest first)."""
-        return [p.to_dict() for p in reversed(list(self._polls.values()))]
+    def list_polls(self, viewer_email: str = "") -> List[Dict[str, Any]]:
+        return [p.to_dict(viewer_email=viewer_email) for p in reversed(list(self._polls.values()))]

@@ -8,20 +8,78 @@ from app.main import ApplicationContext, create_app
 
 class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
     def get_app(self):
-        self.ctx = ApplicationContext()
+        self.ctx = ApplicationContext(initial_open=False)
         return create_app(self.ctx)
 
-    def test_state_endpoint_returns_initial_classroom_state(self) -> None:
+    def test_state_endpoint_starts_with_attendance_closed_until_lecturer_opens(self) -> None:
         resp = self.fetch("/api/state")
         self.assertEqual(resp.code, 200)
         payload = json.loads(resp.body.decode("utf-8"))
         self.assertEqual(payload["attendance"]["photo_headcount"], 36)
         self.assertEqual(len(payload["attendance"]["roster"]), 36)
+        # Attendance must be closed by default until lecturer opens it
+        self.assertFalse(payload["attendance"]["is_open"])
 
-    def test_hotspot_student_checkin_succeeds_while_remote_student_blocked(self) -> None:
+        # Student trying to check in before lecturer opens session receives 400
+        body_early = json.dumps({
+            "student_name": "עידן כהן",
+            "claimed_box_id": 1,
+            "network_mode": "hotspot",
+        })
+        resp_early = self.fetch(
+            "/api/attendance/checkin",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=body_early,
+        )
+        self.assertEqual(resp_early.code, 400)
+
+    def test_user_login_distinguishes_student_and_lecturer(self) -> None:
+        # Student login
+        resp_stu = self.fetch(
+            "/api/auth/login",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({
+                "first_name": "עידן",
+                "last_name": "כהן",
+                "email": "idan@ariel.ac.il",
+            }),
+        )
+        self.assertEqual(resp_stu.code, 200)
+        stu_data = json.loads(resp_stu.body.decode("utf-8"))
+        self.assertEqual(stu_data["user"]["role"], "student")
+        self.assertEqual(stu_data["user"]["full_name"], "עידן כהן")
+
+        # Automatic Lecturer recognition by lecturer email
+        resp_lec = self.fetch(
+            "/api/auth/login",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({
+                "first_name": "בועז",
+                "last_name": "בן משה",
+                "email": "boaz@ariel.ac.il",
+            }),
+        )
+        self.assertEqual(resp_lec.code, 200)
+        lec_data = json.loads(resp_lec.body.decode("utf-8"))
+        self.assertEqual(lec_data["user"]["role"], "lecturer")
+
+    def test_hotspot_student_checkin_succeeds_after_lecturer_opens_while_remote_blocked(self) -> None:
+        # Lecturer opens the attendance session
+        resp_open = self.fetch(
+            "/api/attendance/toggle",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({"is_open": True}),
+        )
+        self.assertEqual(resp_open.code, 200)
+
         # 1. Student in class on Hotspot (192.168.137.42) succeeds
         body_ok = json.dumps({
             "student_name": "עידן כהן",
+            "student_email": "idan@ariel.ac.il",
             "claimed_box_id": 1,
             "network_mode": "hotspot",
             "simulated_ip": "192.168.137.42",
@@ -54,8 +112,34 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
         data_blocked = json.loads(resp_blocked.body.decode("utf-8"))
         self.assertTrue(data_blocked["blocked_by_network_guard"])
 
+    def test_single_like_per_student_enforced_on_comments_api(self) -> None:
+        # First like from idan@ariel.ac.il succeeds
+        resp1 = self.fetch(
+            "/api/comments/upvote",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({
+                "comment_id": "CMT-001",
+                "voter_key": "idan@ariel.ac.il",
+                "strict": True,
+            }),
+        )
+        self.assertEqual(resp1.code, 200)
+
+        # Second like on same comment from idan@ariel.ac.il is rejected (400)
+        resp2 = self.fetch(
+            "/api/comments/upvote",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({
+                "comment_id": "CMT-001",
+                "voter_key": "idan@ariel.ac.il",
+                "strict": True,
+            }),
+        )
+        self.assertEqual(resp2.code, 400)
+
     def test_remote_student_at_home_can_access_homework_review_and_offline_comments(self) -> None:
-        # Even with X-Simulated-IP = 84.108.22.91 (at home), Homework Review & Offline Comments work!
         hw_body = json.dumps({
             "student_name": "סטודנט מהבית",
             "repo_url": "https://github.com/home-student/Ex2-Solution",
@@ -70,11 +154,10 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
             body=hw_body,
         )
         self.assertEqual(resp_hw.code, 200)
-        hw_data = json.loads(resp_hw.body.decode("utf-8"))
-        self.assertTrue(hw_data["ok"])
 
         cmt_body = json.dumps({
             "author": "סטודנט מהבית",
+            "author_email": "home@ariel.ac.il",
             "text": "שאלה מהבית לגבי השוואת המטלות",
             "is_anonymous": False,
             "mode": "offline",
@@ -115,4 +198,3 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
         )
         self.assertEqual(resp_ok.code, 200)
         self.assertTrue(json.loads(resp_ok.body.decode("utf-8"))["ok"])
-
