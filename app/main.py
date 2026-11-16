@@ -35,6 +35,7 @@ class ApplicationContext:
         )
         self.engagement_service = EngagementService()
         self.llm_service = LLMService()
+        self.latest_raw_photo_bytes: bytes = b""
         self._load_initial_demo_assets()
 
     def _load_initial_demo_assets(self) -> None:
@@ -48,8 +49,9 @@ class ApplicationContext:
         photo_path = DATA_DIR / "classroom_photo.jpg"
         if photo_path.exists():
             raw_bytes = photo_path.read_bytes()
+            self.latest_raw_photo_bytes = raw_bytes
             count, boxes, annotated_bytes = self.headcount_service.detect_and_annotate(raw_bytes)
-            b64_img = "data:image/jpeg;base64," + base64.b64encode(annotated_bytes).decode("ascii")
+            b64_img = "data:image/jpeg;base64," + base64.b64encode(raw_bytes).decode("ascii")
             self.attendance_service.record_photo_headcount(
                 count=count,
                 boxes=boxes,
@@ -196,8 +198,8 @@ class AttendancePhotoHandler(BaseAPIHandler):
             if not image_bytes:
                 raise ValueError("לא נבחרה תמונת כיתה להעלאה (No classroom photo provided).")
 
-            count, boxes, annotated_bytes = self.ctx.headcount_service.detect_and_annotate(image_bytes)
-            b64_img = "data:image/jpeg;base64," + base64.b64encode(annotated_bytes).decode("ascii")
+            count, boxes, _ = self.ctx.headcount_service.detect_and_annotate(image_bytes)
+            b64_img = "data:image/jpeg;base64," + base64.b64encode(image_bytes).decode("ascii")
             state = self.ctx.attendance_service.record_photo_headcount(
                 count=count,
                 boxes=boxes,
@@ -442,11 +444,33 @@ class HomeworkReviewHandler(BaseAPIHandler):
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
+class LecturerAuthHandler(BaseAPIHandler):
+    """POST /api/auth/lecturer — Verify lecturer passcode to unlock Lecturer Dashboard."""
+
+    LECTURER_PASSCODES = {"1234", "ariel", "ariel2026", "admin"}
+
+    def post(self) -> None:
+        body = self.get_json_body()
+        code = str(body.get("passcode", "")).strip().lower()
+        if code in self.LECTURER_PASSCODES:
+            self.write_json({
+                "ok": True,
+                "role": "lecturer",
+                "token": "LECTURER-AUTH-OK",
+            })
+        else:
+            self.write_json(
+                {"ok": False, "error": "קוד מרצה שגוי! (לקוד הדגמה במטלה הקש: 1234)"},
+                status=401,
+            )
+
+
 def create_app(ctx: Optional[ApplicationContext] = None) -> tornado.web.Application:
     """Create and configure the Tornado web application instance."""
     app_ctx = ctx or ApplicationContext()
     return tornado.web.Application([
         (r"/api/state", StateHandler, {"ctx": app_ctx}),
+        (r"/api/auth/lecturer", LecturerAuthHandler, {"ctx": app_ctx}),
         (r"/api/roster/upload", RosterUploadHandler, {"ctx": app_ctx}),
         (r"/api/roster/add", RosterAddStudentHandler, {"ctx": app_ctx}),
         (r"/api/attendance/start", AttendanceStartHandler, {"ctx": app_ctx}),

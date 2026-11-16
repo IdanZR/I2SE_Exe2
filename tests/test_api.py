@@ -97,3 +97,22 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
         csv_text = resp.body.decode("utf-8")
         self.assertIn("Student Name", csv_text)
         self.assertIn("עידן כהן", csv_text)
+
+    def test_lecturer_passcode_authentication(self) -> None:
+        resp_bad = self.fetch(
+            "/api/auth/lecturer",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({"passcode": "wrong"}),
+        )
+        self.assertEqual(resp_bad.code, 401)
+
+        resp_ok = self.fetch(
+            "/api/auth/lecturer",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({"passcode": "1234"}),
+        )
+        self.assertEqual(resp_ok.code, 200)
+        self.assertTrue(json.loads(resp_ok.body.decode("utf-8"))["ok"])
+
