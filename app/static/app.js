@@ -225,7 +225,7 @@ function renderAll() {
     if (!currentAppState || !currentUser) return;
     renderAttendance(currentAppState.attendance);
     renderComments(currentAppState.comments);
-    renderPolls(currentAppState.active_poll);
+    renderPolls(currentAppState.active_poll, currentAppState.polls || []);
     renderSummaries(currentAppState.summaries);
     renderHomework(currentAppState.homework_comparison);
 }
@@ -978,36 +978,81 @@ async function submitLecturerReply(commentId) {
 }
 
 // =====================================================================
-// 5. FEATURE 3: POLLS (WITH VOTE CANCELLATION & SWITCHING)
+// 5. FEATURE 3: EXECUTIVE LIVE POLLS (SLIDO STYLE + HISTORY + UNVOTE)
 // =====================================================================
 
-function renderPolls(poll) {
+function togglePollBuilder(forceState) {
+    const card = document.getElementById("pollBuilderCard");
+    if (!card) return;
+    const shouldOpen = typeof forceState === "boolean" ? forceState : card.classList.contains("hidden");
+    card.classList.toggle("hidden", !shouldOpen);
+    if (shouldOpen) {
+        document.getElementById("customPollQuestion").focus();
+    }
+}
+
+function addPollOptionField() {
+    const list = document.getElementById("pollOptionsBuilderList");
+    if (!list) return;
+    const idx = list.querySelectorAll(".poll-opt-input").length + 1;
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.className = "input input-sm poll-opt-input";
+    inp.placeholder = `אפשרות ${idx}`;
+    list.appendChild(inp);
+    inp.focus();
+}
+
+function renderPolls(poll, allPolls = []) {
     const container = document.getElementById("activePollContainer");
     const cancelBtn = document.getElementById("cancelPollVoteBtn");
+    const statVotes = document.getElementById("pollStatTotalVotes");
+    const statTime = document.getElementById("pollStatCreatedAt");
+
     if (!poll) {
-        container.innerHTML = `<p class="card-sub">אין סקר פעיל כרגע.</p>`;
+        container.innerHTML = `<div class="empty-forum-state">אין סקר פעיל כרגע בשיעור.</div>`;
         cancelBtn.classList.add("hidden");
+        if (statVotes) statVotes.textContent = "0";
         return;
     }
 
+    if (statVotes) statVotes.textContent = poll.total_votes;
+    if (statTime) statTime.textContent = poll.created_at ? `נפתח בשעה ${poll.created_at}` : "מתעדכן בזמן אמת";
     cancelBtn.classList.toggle("hidden", !poll.has_voted);
+
+    const maxVotes = Math.max(0, ...poll.options.map((o) => poll.votes[o] || 0));
 
     const optionsHtml = poll.options
         .map((opt) => {
             const count = poll.votes[opt] || 0;
             const pct = poll.percentages[opt] || 0;
             const isMine = poll.my_choice === opt;
+            const isLeading = maxVotes > 0 && count === maxVotes;
+            const safeOpt = opt.replace(/'/g, "\\'");
+
             return `
-            <div class="poll-option ${isMine ? "chosen" : ""}" onclick="voteInPoll('${poll.poll_id}', '${opt.replace(/'/g, "\\'")}')">
-                <div class="row-between">
-                    <div>
-                        <strong>${opt}</strong>
-                        ${isMine ? `<span class="tag tag-green" style="margin-right:8px;">הבחירה שלך</span>` : ""}
+            <div class="poll-choice-card ${isMine ? "is-chosen" : ""} ${isLeading ? "is-leading" : ""}" onclick="voteInPoll('${poll.poll_id}', '${safeOpt}')">
+                <div class="poll-choice-fill" style="width:${pct}%;"></div>
+                <div class="poll-choice-content">
+                    <div class="poll-choice-right">
+                        <span class="poll-radio-circle">
+                            ${
+                                isMine
+                                    ? `<svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>`
+                                    : ""
+                            }
+                        </span>
+                        <span class="poll-choice-label">${opt}</span>
+                        ${isMine ? `<span class="tag tag-green">הבחירה שלך</span>` : ""}
+                        ${!isMine && isLeading ? `<span class="meta-pill">מוביל</span>` : ""}
                     </div>
-                    <span style="font-size:12.5px;font-weight:600;color:#334155;">${count} קולות (${pct}%)</span>
+                    <div class="poll-choice-stats">
+                        <span class="poll-pct">${pct}%</span>
+                        <span class="poll-votes-num">(${count})</span>
+                    </div>
                 </div>
-                <div class="poll-track">
-                    <div class="poll-fill" style="width:${pct}%;"></div>
+                <div class="poll-choice-bar-slim">
+                    <div class="poll-choice-bar-inner" style="width:${pct}%;"></div>
                 </div>
             </div>
         `;
@@ -1015,10 +1060,49 @@ function renderPolls(poll) {
         .join("");
 
     container.innerHTML = `
-        <div style="font-weight:700;font-size:14.5px;margin-bottom:2px;">${poll.question}</div>
-        <div class="card-sub" style="margin-bottom:12px;">סה"כ מצביעים: ${poll.total_votes}</div>
-        ${optionsHtml}
+        <div class="live-poll-question">${poll.question}</div>
+        <div class="live-poll-hint">
+            ${
+                poll.has_voted
+                    ? "הצבעתך נקלטה. ניתן ללחוץ על אפשרות אחרת לשינוי בחירה, או ללחוץ שוב על בחירתך לביטול."
+                    : "לחץ על אחת האפשרויות כדי להצביע. התוצאות מתעדכנות בזמן אמת."
+            }
+        </div>
+        <div class="poll-options-stack">${optionsHtml}</div>
+        <div class="poll-card-footer">
+            <span>מזהה סקר: <code>${poll.poll_id}</code></span>
+            <span>הצבעה אחת לכל סטודנט מאומת</span>
+        </div>
     `;
+
+    // Render Past Polls History (excluding the active poll)
+    const pastPolls = (allPolls || []).filter((p) => p.poll_id !== poll.poll_id);
+    const historySec = document.getElementById("pollHistorySection");
+    const historyList = document.getElementById("pollHistoryList");
+    if (historySec && historyList) {
+        if (!pastPolls.length) {
+            historySec.classList.add("hidden");
+        } else {
+            historySec.classList.remove("hidden");
+            historyList.innerHTML = pastPolls
+                .map((p) => {
+                    const topOpt = p.options.reduce(
+                        (best, cur) => ((p.votes[cur] || 0) > (p.votes[best] || 0) ? cur : best),
+                        p.options[0]
+                    );
+                    return `
+                    <div class="poll-history-item">
+                        <div>
+                            <strong>${p.question}</strong>
+                            <div class="card-sub">תוצאה מובילה: ${topOpt} (${p.percentages[topOpt] || 0}%)</div>
+                        </div>
+                        <span class="meta-pill">${p.total_votes} מצביעים</span>
+                    </div>
+                `;
+                })
+                .join("");
+        }
+    }
 }
 
 async function voteInPoll(pollId, option) {
@@ -1038,7 +1122,8 @@ async function voteInPoll(pollId, option) {
     const data = await res.json();
     if (data.ok) {
         currentAppState.active_poll = data.active_poll;
-        renderPolls(data.active_poll);
+        currentAppState.polls = data.polls || currentAppState.polls;
+        renderPolls(data.active_poll, currentAppState.polls);
         if (!data.active_poll.has_voted) {
             showToast("הצבעתך בסקר בוטלה.");
         } else {
@@ -1065,7 +1150,8 @@ async function cancelMyPollVote() {
     const data = await res.json();
     if (data.ok) {
         currentAppState.active_poll = data.active_poll;
-        renderPolls(data.active_poll);
+        currentAppState.polls = data.polls || currentAppState.polls;
+        renderPolls(data.active_poll, currentAppState.polls);
         showToast("הצבעתך בסקר בוטלה.");
     }
 }
@@ -1073,37 +1159,45 @@ async function cancelMyPollVote() {
 async function launchPresetPoll(presetKey) {
     const res = await fetch("/api/polls", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+            "Content-Type": "application/json",
+            "X-User-Email": currentUser ? currentUser.email : "",
+        },
         body: JSON.stringify({ preset_key: presetKey }),
     });
     const data = await res.json();
     if (data.ok) {
+        togglePollBuilder(false);
         currentAppState.active_poll = data.active_poll;
-        renderPolls(data.active_poll);
-        showToast("הסקר החדש הופעל.");
+        currentAppState.polls = data.polls || [];
+        renderPolls(data.active_poll, currentAppState.polls);
+        showToast("הסקר החדש פורסם לכיתה.");
     }
 }
 
 async function launchCustomPoll() {
     const q = document.getElementById("customPollQuestion").value.trim();
-    const optsRaw = document.getElementById("customPollOptions").value;
-    const options = optsRaw
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
+    const optInputs = Array.from(document.querySelectorAll(".poll-opt-input"));
+    const options = optInputs.map((i) => i.value.trim()).filter(Boolean);
     if (!q || options.length < 2) {
-        showToast("נא להזין שאלה ולפחות 2 אפשרויות.", "error");
+        showToast("נא להזין שאלה ולפחות 2 אפשרויות תשובה.", "error");
         return;
     }
     const res = await fetch("/api/polls", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+            "Content-Type": "application/json",
+            "X-User-Email": currentUser ? currentUser.email : "",
+        },
         body: JSON.stringify({ question: q, options }),
     });
     const data = await res.json();
     if (data.ok) {
+        document.getElementById("customPollQuestion").value = "";
+        togglePollBuilder(false);
         currentAppState.active_poll = data.active_poll;
-        renderPolls(data.active_poll);
+        currentAppState.polls = data.polls || [];
+        renderPolls(data.active_poll, currentAppState.polls);
         showToast("הסקר פורסם לכיתה.");
     }
 }

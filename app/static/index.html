@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=6" />
+    <link rel="stylesheet" href="/styles.css?v=7" />
 </head>
 <body>
     <!-- ====================================================================
@@ -608,48 +608,91 @@
             </section>
 
             <!-- ============================================================
-                 TAB 3: CLASSROOM POLLS
+                 TAB 3: CLASSROOM POLLS (EXECUTIVE SLIDO-STYLE LIVE POLLS)
                  ============================================================ -->
             <section id="tab-polls" class="tab-pane">
-                <div class="narrow-col">
-                    <div class="card">
-                        <div class="card-head">
-                            <div>
-                                <h2>סקר הבנה כיתתי</h2>
-                                <p class="card-sub">בחר תשובה, החלף בחירה, או לחץ שוב על תשובתך לביטול ההצבעה.</p>
+                <div class="poll-container">
+                    <!-- Poll Header Bar -->
+                    <div class="forum-header-bar">
+                        <div>
+                            <h2 class="forum-page-title">סקר שיעור בזמן אמת</h2>
+                            <div class="forum-stats-line">
+                                <span class="live-pill-inline"><i class="pulse-led"></i> סקר פעיל באתר</span>
+                                <span class="dot-sep"></span>
+                                <span>סה"כ <strong id="pollStatTotalVotes">0</strong> מצביעים</span>
+                                <span class="dot-sep"></span>
+                                <span id="pollStatCreatedAt">מתעדכן אוטומטית</span>
                             </div>
+                        </div>
+
+                        <div class="btn-group">
                             <button id="cancelPollVoteBtn" class="btn btn-secondary btn-sm hidden" onclick="cancelMyPollVote()">
                                 ביטול הצבעה
                             </button>
+                            <button id="togglePollBuilderBtn" class="btn btn-primary btn-sm lecturer-only hidden" onclick="togglePollBuilder()">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                <span>סקר חדש</span>
+                            </button>
                         </div>
-                        <div id="activePollContainer"></div>
                     </div>
 
-                    <div class="card lecturer-only hidden" style="margin-top: 16px;">
-                        <div class="card-head compact-head">
-                            <div>
-                                <h2>יצירת סקר חדש</h2>
-                                <p class="card-sub">זמין למרצה בלבד — מתפרסם מיידית באתר הסטודנטים.</p>
-                            </div>
+                    <!-- Collapsible Poll Builder (Lecturer Only) -->
+                    <div id="pollBuilderCard" class="composer-card lecturer-only hidden">
+                        <div class="composer-top">
+                            <span class="composer-title">יצירת סקר חדש לכיתה</span>
+                            <button type="button" class="icon-close" onclick="togglePollBuilder(false)" aria-label="סגור">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
                         </div>
 
-                        <div class="btn-group" style="margin-bottom: 12px;">
-                            <button class="btn btn-secondary btn-sm" onclick="launchPresetPoll('comprehension')">תבנית: הבנת החומר</button>
-                            <button class="btn btn-secondary btn-sm" onclick="launchPresetPoll('pace')">תבנית: קצב ההרצאה</button>
-                            <button class="btn btn-secondary btn-sm" onclick="launchPresetPoll('design_choice')">תבנית: תבניות עיצוב</button>
+                        <div class="poll-templates-grid">
+                            <button type="button" class="poll-tpl-card" onclick="launchPresetPoll('comprehension')">
+                                <span class="tpl-title">בדיקת הבנת החומר</span>
+                                <span class="tpl-desc">ברור / דוגמה נוספת / הסבר חוזר</span>
+                            </button>
+                            <button type="button" class="poll-tpl-card" onclick="launchPresetPoll('pace')">
+                                <span class="tpl-title">קצב התקדמות השיעור</span>
+                                <span class="tpl-desc">מתאים / מהיר מדי / איטי מדי</span>
+                            </button>
+                            <button type="button" class="poll-tpl-card" onclick="launchPresetPoll('design_choice')">
+                                <span class="tpl-title">בחירת Design Pattern</span>
+                                <span class="tpl-desc">Strategy / Observer / Factory / Facade</span>
+                            </button>
                         </div>
 
-                        <div class="field-grid-2">
-                            <div class="field">
-                                <label for="customPollQuestion">שאלת הסקר</label>
-                                <input id="customPollQuestion" type="text" placeholder="הזן שאלה..." class="input" />
+                        <div class="sidebar-divider" style="margin: 12px 0;"></div>
+
+                        <div class="field">
+                            <label for="customPollQuestion">שאלה מותאמת אישית</label>
+                            <input id="customPollQuestion" type="text" placeholder="לדוגמה: איזה מנגנון אימות עדיף לדעתכם עבור נוכחות בכיתה?" class="input" />
+                        </div>
+
+                        <div class="field">
+                            <label>אפשרויות תשובה</label>
+                            <div id="pollOptionsBuilderList" class="poll-builder-opts">
+                                <input type="text" class="input input-sm poll-opt-input" value="ברור לחלוטין — ניתן להמשיך" placeholder="אפשרות 1" />
+                                <input type="text" class="input input-sm poll-opt-input" value="אשמח לדוגמה נוספת" placeholder="אפשרות 2" />
+                                <input type="text" class="input input-sm poll-opt-input" value="נדרש הסבר חוזר" placeholder="אפשרות 3" />
                             </div>
-                            <div class="field">
-                                <label for="customPollOptions">אפשרויות (מופרדות בפסיק)</label>
-                                <input id="customPollOptions" type="text" value="ברור לחלוטין, אשמח לדוגמה נוספת, נדרש הסבר חוזר" class="input" />
+                            <button type="button" class="link-btn" style="margin-top:6px;" onclick="addPollOptionField()">+ הוספת אפשרות תשובה</button>
+                        </div>
+
+                        <div class="composer-footer">
+                            <span class="card-sub">פרסום סקר חדש סוגר אוטומטית את הסקר הקודם.</span>
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-ghost btn-sm" onclick="togglePollBuilder(false)">ביטול</button>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="launchCustomPoll()">פרסום סקר לכיתה</button>
                             </div>
                         </div>
-                        <button class="btn btn-primary btn-sm" onclick="launchCustomPoll()">פרסום סקר</button>
+                    </div>
+
+                    <!-- Active Live Poll Card -->
+                    <div id="activePollContainer" class="live-poll-card"></div>
+
+                    <!-- Previous Polls History (Shown only when past polls exist) -->
+                    <div id="pollHistorySection" class="poll-history-wrap hidden">
+                        <div class="poll-history-title">סקרים קודמים בשיעור זה</div>
+                        <div id="pollHistoryList" class="poll-history-list"></div>
                     </div>
                 </div>
             </section>
@@ -735,6 +778,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=5"></script>
+    <script src="/app.js?v=7"></script>
 </body>
 </html>
