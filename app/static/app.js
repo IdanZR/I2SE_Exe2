@@ -8,6 +8,11 @@ let selectedPinId = 1;
 let currentWizardStep = 1;
 let lecturerSubView = "photo"; // "photo" | "roster"
 let commentFilter = "all";
+let commentCategoryFilter = "all";
+let commentSearchQuery = "";
+let commentSortMode = "top"; // "top" | "newest"
+let selectedComposerCategory = "שאלה על החומר";
+let openReplyCommentId = null;
 let qrHostOverride = "";
 let pollTimer = null;
 
@@ -659,8 +664,25 @@ async function uploadClassroomPhoto(event) {
 }
 
 // =====================================================================
-// 4. FEATURE 2: ACADEMIC Q&A DISCUSSION BOARD (TOGGLEABLE LIKE, 0 INITIAL)
+// 4. FEATURE 2: EXECUTIVE CLASSROOM DISCUSSION FORUM (TAB 2)
 // =====================================================================
+
+function toggleQuestionComposer(forceState) {
+    const card = document.getElementById("qaComposerCard");
+    if (!card) return;
+    const shouldOpen = typeof forceState === "boolean" ? forceState : card.classList.contains("hidden");
+    card.classList.toggle("hidden", !shouldOpen);
+    if (shouldOpen) {
+        document.getElementById("commentText").focus();
+    }
+}
+
+function selectComposerCategory(btnEl) {
+    selectedComposerCategory = btnEl.getAttribute("data-cat") || "שאלה על החומר";
+    document.querySelectorAll(".cat-chip").forEach((c) => {
+        c.classList.toggle("active", c === btnEl);
+    });
+}
 
 function setCommentFilter(filter) {
     commentFilter = filter;
@@ -670,81 +692,176 @@ function setCommentFilter(filter) {
     if (currentAppState) renderComments(currentAppState.comments);
 }
 
+function setCommentCategoryFilter(cat) {
+    commentCategoryFilter = cat || "all";
+    if (currentAppState) renderComments(currentAppState.comments);
+}
+
+function setCommentSearch(query) {
+    commentSearchQuery = (query || "").trim().toLowerCase();
+    if (currentAppState) renderComments(currentAppState.comments);
+}
+
+function setCommentSort(mode) {
+    commentSortMode = mode || "top";
+    if (currentAppState) renderComments(currentAppState.comments);
+}
+
+function toggleReplyBox(commentId) {
+    openReplyCommentId = openReplyCommentId === commentId ? null : commentId;
+    if (currentAppState) renderComments(currentAppState.comments);
+    if (openReplyCommentId) {
+        const inp = document.getElementById(`replyInput_${commentId}`);
+        if (inp) inp.focus();
+    }
+}
+
+function getCategoryClass(cat) {
+    if (cat === "הצעה לשיפור") return "suggestion";
+    if (cat && cat.includes("טכנית")) return "technical";
+    return "material";
+}
+
+function getAuthorInitials(name, isAnon) {
+    if (isAnon) {
+        return `<svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+    }
+    const parts = (name || "ס").trim().split(/\s+/);
+    return parts.length >= 2 ? (parts[0][0] + parts[1][0]) : parts[0].slice(0, 2);
+}
+
 function renderComments(comments) {
     const container = document.getElementById("commentsListContainer");
-    if (!comments || !comments.length) {
-        container.innerHTML = `<p class="card-sub">אין שאלות להצגה.</p>`;
+    const list = comments || [];
+
+    // Update live forum summary counters
+    const totalCount = list.length;
+    const resolvedCount = list.filter((c) => c.resolved).length;
+    const openCount = totalCount - resolvedCount;
+    const statTotal = document.getElementById("qaStatTotal");
+    const statOpen = document.getElementById("qaStatOpen");
+    const statResolved = document.getElementById("qaStatResolved");
+    if (statTotal) statTotal.textContent = totalCount;
+    if (statOpen) statOpen.textContent = openCount;
+    if (statResolved) statResolved.textContent = resolvedCount;
+
+    if (!list.length) {
+        container.innerHTML = `<div class="empty-forum-state">טרם פורסמו שאלות בקורס זה. לחץ על "שאלה חדשה" כדי להתחיל דיון.</div>`;
         return;
     }
 
     const isLecturer = currentUser && currentUser.role === "lecturer";
-    const filtered = comments.filter((c) => {
-        if (commentFilter === "open") return !c.resolved;
-        if (commentFilter === "resolved") return c.resolved;
+
+    // Filter by status, category, and search query
+    let filtered = list.filter((c) => {
+        if (commentFilter === "open" && c.resolved) return false;
+        if (commentFilter === "resolved" && !c.resolved) return false;
+        if (commentCategoryFilter !== "all" && (c.category || "שאלה על החומר") !== commentCategoryFilter) {
+            return false;
+        }
+        if (commentSearchQuery) {
+            const hay = `${c.author} ${c.text} ${c.lecturer_reply || ""} ${c.category || ""}`.toLowerCase();
+            if (!hay.includes(commentSearchQuery)) return false;
+        }
         return true;
     });
 
+    // Sort: Pinned always first, then either Top Upvotes or Newest
+    filtered = [...filtered].sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        if (commentSortMode === "newest") {
+            return (b.created_at || "").localeCompare(a.created_at || "") || b.comment_id.localeCompare(a.comment_id);
+        }
+        if (a.resolved !== b.resolved) return a.resolved ? 1 : -1;
+        return (b.upvotes || 0) - (a.upvotes || 0);
+    });
+
     if (!filtered.length) {
-        container.innerHTML = `<p class="card-sub">אין שאלות התואמות לסינון הנוכחי.</p>`;
+        container.innerHTML = `<div class="empty-forum-state">לא נמצאו שאלות התואמות את תנאי החיפוש או הסינון הנוכחיים.</div>`;
         return;
     }
 
     container.innerHTML = filtered
         .map((c) => {
-            const likedClass = c.liked_by_me ? "active" : "";
-            const likeLabel = c.liked_by_me
-                ? `מדורג (${c.upvotes}) · ביטול`
-                : `דירוג (${c.upvotes})`;
+            const votedClass = c.liked_by_me ? "voted" : "";
+            const catClass = getCategoryClass(c.category);
+            const avatarInner = getAuthorInitials(c.author, c.is_anonymous);
+            const showReplyInput = isLecturer && openReplyCommentId === c.comment_id;
 
             return `
-            <div class="thread-item ${c.pinned ? "pinned" : ""} ${c.resolved ? "resolved" : ""}">
-                <div class="thread-top">
-                    <div>
-                        <span class="thread-author">${c.author}</span>
-                        <span class="meta-pill">${c.category || "שאלה על החומר"}</span>
-                        ${c.pinned ? `<span class="meta-pill">מוצמד</span>` : ""}
-                        ${c.resolved ? `<span class="tag tag-green">נענה</span>` : ""}
-                        <span style="margin-right:6px;">${c.created_at}</span>
+            <article class="discussion-card ${c.pinned ? "is-pinned" : ""} ${c.resolved ? "is-resolved" : ""}">
+                <!-- Vertical Upvote Rail -->
+                <button type="button" class="vote-rail ${votedClass}" onclick="toggleCommentLike('${c.comment_id}')" title="${c.liked_by_me ? "לחץ לביטול הדירוג" : "דרג שאלה זו"}">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="18 15 12 9 6 15"/></svg>
+                    <span class="vote-count">${c.upvotes}</span>
+                    <span class="vote-caption">${c.liked_by_me ? "מדורג" : "דירוג"}</span>
+                </button>
+
+                <!-- Main Thread Column -->
+                <div class="discussion-main">
+                    <div class="discussion-meta">
+                        <div class="author-cluster">
+                            <span class="author-avatar ${c.is_anonymous ? "anon" : ""}">${avatarInner}</span>
+                            <span class="author-name">${c.author}</span>
+                            <span class="dot-sep"></span>
+                            <span class="post-time">${c.created_at}</span>
+                        </div>
+                        <div class="badge-cluster">
+                            ${
+                                c.pinned
+                                    ? `<span class="pin-tag">
+                                        <svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>
+                                        מוצמד
+                                       </span>`
+                                    : ""
+                            }
+                            <span class="cat-badge ${catClass}">${c.category || "שאלה על החומר"}</span>
+                            ${c.resolved ? `<span class="tag tag-green">נענה</span>` : ""}
+                        </div>
                     </div>
-                    <div class="btn-group">
-                        <button class="vote-chip ${likedClass}" onclick="toggleCommentLike('${c.comment_id}')">
-                            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
-                            <span>${likeLabel}</span>
-                        </button>
-                        ${
-                            isLecturer
-                                ? `
-                            <button class="btn btn-secondary btn-sm" onclick="pinComment('${c.comment_id}')">
-                                ${c.pinned ? "ביטול הצמדה" : "הצמד"}
-                            </button>
-                            <button class="btn btn-secondary btn-sm" onclick="resolveComment('${c.comment_id}')">
-                                ${c.resolved ? "פתיחה מחדש" : "סמן כנענה"}
-                            </button>
-                        `
-                                : ""
-                        }
-                    </div>
+
+                    <div class="discussion-text">${c.text}</div>
+
+                    ${
+                        c.lecturer_reply
+                            ? `<div class="official-answer">
+                                <div class="answer-header">
+                                    <svg class="ico" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                                    <span>תשובת מרצה רשמית</span>
+                                </div>
+                                <div class="answer-text">${c.lecturer_reply}</div>
+                               </div>`
+                            : ""
+                    }
+
+                    ${
+                        isLecturer
+                            ? `<div class="discussion-actions">
+                                <button type="button" class="action-link" onclick="toggleReplyBox('${c.comment_id}')">
+                                    <svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                                    <span>${c.lecturer_reply ? "עריכת תשובת מרצה" : "הוספת תשובת מרצה"}</span>
+                                </button>
+                                <button type="button" class="action-link" onclick="pinComment('${c.comment_id}')">
+                                    <span>${c.pinned ? "ביטול הצמדה" : "הצמד לראש הדיון"}</span>
+                                </button>
+                                <button type="button" class="action-link" onclick="resolveComment('${c.comment_id}')">
+                                    <span>${c.resolved ? "סמן כפתוחה" : "סמן כנענתה"}</span>
+                                </button>
+                               </div>`
+                            : ""
+                    }
+
+                    ${
+                        showReplyInput
+                            ? `<div class="reply-drawer">
+                                <input id="replyInput_${c.comment_id}" type="text" value="${(c.lecturer_reply || "").replace(/"/g, "&quot;")}" placeholder="הקלד תשובה רשמית לכיתה..." class="input input-sm" style="flex:1;" onkeydown="if(event.key==='Enter') submitLecturerReply('${c.comment_id}')" />
+                                <button type="button" class="btn btn-primary btn-sm" onclick="submitLecturerReply('${c.comment_id}')">פרסם תשובה</button>
+                                <button type="button" class="btn btn-ghost btn-sm" onclick="toggleReplyBox('${c.comment_id}')">ביטול</button>
+                               </div>`
+                            : ""
+                    }
                 </div>
-
-                <div class="thread-body">${c.text}</div>
-
-                ${
-                    c.lecturer_reply
-                        ? `<div class="thread-reply">
-                            <strong>תשובת מרצה:</strong> ${c.lecturer_reply}
-                           </div>`
-                        : ""
-                }
-
-                ${
-                    isLecturer
-                        ? `<div class="inline-bar" style="margin-top:10px;margin-bottom:0;">
-                            <input id="replyInput_${c.comment_id}" type="text" placeholder="כתיבת תשובת מרצה..." class="input input-sm" style="flex:1;" />
-                            <button class="btn btn-secondary btn-sm" onclick="submitLecturerReply('${c.comment_id}')">שמירה</button>
-                           </div>`
-                        : ""
-                }
-            </div>
+            </article>
         `;
         })
         .join("");
@@ -752,11 +869,10 @@ function renderComments(comments) {
 
 async function submitComment() {
     const text = document.getElementById("commentText").value.trim();
-    const category = document.getElementById("commentCategory").value;
     const isAnon = document.getElementById("commentAnon").checked;
 
     if (!text) {
-        showToast("נא להזין תוכן לשאלה.", "error");
+        showToast("נא להזין תוכן לפנייה לפני הפרסום.", "error");
         return;
     }
     const res = await fetch("/api/comments", {
@@ -768,7 +884,7 @@ async function submitComment() {
         body: JSON.stringify({
             author: currentUser ? currentUser.full_name : "סטודנט",
             author_email: currentUser ? currentUser.email : "",
-            category,
+            category: selectedComposerCategory,
             text,
             is_anonymous: isAnon,
             mode: "live",
@@ -777,9 +893,11 @@ async function submitComment() {
     const data = await res.json();
     if (data.ok) {
         document.getElementById("commentText").value = "";
+        document.getElementById("commentAnon").checked = false;
+        toggleQuestionComposer(false);
         currentAppState.comments = data.comments;
         renderComments(data.comments);
-        showToast("השאלה פורסמה בלוח הקורס.");
+        showToast("הפנייה פורסמה בלוח הדיון.");
     }
 }
 
@@ -852,9 +970,10 @@ async function submitLecturerReply(commentId) {
     });
     const data = await res.json();
     if (data.ok) {
+        openReplyCommentId = null;
         currentAppState.comments = data.comments;
         renderComments(data.comments);
-        showToast("תשובת המרצה נשמרה.");
+        showToast("תשובת המרצה פורסמה.");
     }
 }
 

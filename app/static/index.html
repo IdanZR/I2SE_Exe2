@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=4" />
+    <link rel="stylesheet" href="/styles.css?v=5" />
 </head>
 <body>
     <!-- ====================================================================
@@ -520,56 +520,90 @@
             </section>
 
             <!-- ============================================================
-                 TAB 2: CLASSROOM Q&A DISCUSSION BOARD
+                 TAB 2: CLASSROOM Q&A DISCUSSION BOARD (EXECUTIVE FORUM)
                  ============================================================ -->
             <section id="tab-comments" class="tab-pane">
-                <div class="split-2-col">
-                    <div class="card">
-                        <div class="card-head compact-head">
-                            <div>
-                                <h2>פתיחת שאלה או הצעה</h2>
-                                <p class="card-sub">שאלה חדשה מתחילה עם 0 דירוגים. ניתן לדרג ולבטל דירוג בכל עת.</p>
+                <div class="forum-container">
+                    <!-- Forum Top Header & Summary -->
+                    <div class="forum-header-bar">
+                        <div>
+                            <h2 class="forum-page-title">דיון ושאלות הקורס</h2>
+                            <div class="forum-stats-line">
+                                <span>סה"כ <strong id="qaStatTotal">0</strong> פניות</span>
+                                <span class="dot-sep"></span>
+                                <span><strong id="qaStatOpen">0</strong> ממתינות לתשובה</span>
+                                <span class="dot-sep"></span>
+                                <span><strong id="qaStatResolved">0</strong> נענו ע"י המרצה</span>
                             </div>
                         </div>
+                        <button id="toggleComposerBtn" class="btn btn-primary btn-sm" onclick="toggleQuestionComposer()">
+                            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            <span>שאלה חדשה</span>
+                        </button>
+                    </div>
 
-                        <div class="field">
-                            <label for="commentCategory">קטגוריה</label>
-                            <select id="commentCategory" class="input">
-                                <option value="שאלה על החומר">שאלה על חומר השיעור</option>
-                                <option value="הצעה לשיפור">הצעה לשיפור</option>
-                                <option value="שאלה טכנית / מטלה">שאלה טכנית / מטלה</option>
-                            </select>
+                    <!-- Sleek Collapsible / Expandable Question Composer -->
+                    <div id="qaComposerCard" class="composer-card hidden">
+                        <div class="composer-top">
+                            <span class="composer-title">פתיחת שאלה או הצעה חדשה</span>
+                            <button type="button" class="icon-close" onclick="toggleQuestionComposer(false)" aria-label="סגור">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
                         </div>
 
-                        <div class="field">
-                            <label for="commentText">תוכן הפנייה</label>
-                            <textarea id="commentText" rows="3" placeholder="נסח את השאלה או ההערה..." class="input"></textarea>
+                        <div class="composer-categories">
+                            <span class="cat-label">קטגוריה:</span>
+                            <button type="button" class="cat-chip active" data-cat="שאלה על החומר" onclick="selectComposerCategory(this)">שאלה על חומר השיעור</button>
+                            <button type="button" class="cat-chip" data-cat="הצעה לשיפור" onclick="selectComposerCategory(this)">הצעה לשיפור</button>
+                            <button type="button" class="cat-chip" data-cat="שאלה טכנית / מטלה" onclick="selectComposerCategory(this)">שאלה טכנית / מטלה</button>
                         </div>
 
-                        <div class="row-between">
+                        <div class="field" style="margin-bottom: 10px;">
+                            <textarea id="commentText" rows="3" placeholder="נסח את השאלה או ההערה שלך בצורה ברורה ועניינית..." class="input composer-textarea"></textarea>
+                        </div>
+
+                        <div class="composer-footer">
                             <label class="check-field inline">
                                 <input id="commentAnon" type="checkbox" />
-                                <span>פרסום אנונימי</span>
+                                <span>פרסם באופן אנונימי (שמך לא יוצג לכיתה)</span>
                             </label>
-                            <button class="btn btn-primary btn-sm" onclick="submitComment()">פרסום</button>
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-ghost btn-sm" onclick="toggleQuestionComposer(false)">ביטול</button>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="submitComment()">פרסום לדיון</button>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="card">
-                        <div class="card-head">
-                            <div>
-                                <h2>דיון ושאלות הכיתה</h2>
-                                <p class="card-sub">ממוין לפי שאלות מוצמדות ומספר דירוגים</p>
-                            </div>
+                    <!-- Search, Category, Status & Sort Toolbar -->
+                    <div class="forum-controls-bar">
+                        <div class="search-box">
+                            <svg class="ico search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input id="qaSearchInput" type="text" placeholder="חיפוש בשאלות, תשובות או מחברים..." class="search-input" oninput="setCommentSearch(this.value)" />
+                        </div>
+
+                        <div class="controls-right-group">
+                            <select id="qaCategoryFilter" class="input input-sm control-select" onchange="setCommentCategoryFilter(this.value)">
+                                <option value="all">כל הקטגוריות</option>
+                                <option value="שאלה על החומר">שאלה על החומר</option>
+                                <option value="הצעה לשיפור">הצעה לשיפור</option>
+                                <option value="שאלה טכנית / מטלה">שאלה טכנית / מטלה</option>
+                            </select>
+
+                            <select id="qaSortSelect" class="input input-sm control-select" onchange="setCommentSort(this.value)">
+                                <option value="top">מיון: לפי דירוג</option>
+                                <option value="newest">מיון: חדש ביותר</option>
+                            </select>
+
                             <div class="segmented-sm">
                                 <button class="seg-sm active" data-filter="all" onclick="setCommentFilter('all')">הכל</button>
                                 <button class="seg-sm" data-filter="open" onclick="setCommentFilter('open')">פתוחות</button>
                                 <button class="seg-sm" data-filter="resolved" onclick="setCommentFilter('resolved')">נענו</button>
                             </div>
                         </div>
-
-                        <div id="commentsListContainer" class="thread-list"></div>
                     </div>
+
+                    <!-- Discussion Thread List -->
+                    <div id="commentsListContainer" class="discussion-feed"></div>
                 </div>
             </section>
 
@@ -701,6 +735,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=4"></script>
+    <script src="/app.js?v=5"></script>
 </body>
 </html>
