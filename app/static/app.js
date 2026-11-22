@@ -28,9 +28,9 @@ function showToast(message, type = "success") {
     const box = document.getElementById("toastBox");
     if (!box) return;
     box.textContent = message;
-    box.className = `toast-bar ${type}`;
+    box.className = `toast ${type}`;
     setTimeout(() => {
-        box.className = "toast-bar hidden";
+        box.className = "toast hidden";
     }, 4500);
 }
 
@@ -90,7 +90,7 @@ async function handleLoginSubmit(event) {
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-            errBox.textContent = data.error || "שגיאה בהתחברות";
+            errBox.textContent = data.error || "שגיאה בהתחברות למערכת";
             errBox.classList.remove("hidden");
             return;
         }
@@ -147,10 +147,10 @@ function applyRoleVisibility() {
 }
 
 function switchTab(tabId) {
-    document.querySelectorAll(".nav-link").forEach((btn) => {
+    document.querySelectorAll(".nav-item").forEach((btn) => {
         btn.classList.toggle("active", btn.getAttribute("data-tab") === tabId);
     });
-    document.querySelectorAll(".tab-view").forEach((panel) => {
+    document.querySelectorAll(".tab-pane").forEach((panel) => {
         panel.classList.toggle("active", panel.id === tabId);
     });
 }
@@ -196,22 +196,22 @@ function changeQrHostMode(val) {
 function updatePassiveNetworkDisplay(isClassroomNet, clientIp) {
     const badge = document.getElementById("autoNetworkBadge");
     const textEl = document.getElementById("autoNetworkText");
-    const dot = badge.querySelector(".net-dot");
+    const dot = badge.querySelector(".net-led");
     const wizNet = document.getElementById("wizNetworkStatus");
 
     if (isClassroomNet) {
-        dot.className = "net-dot online";
-        textEl.textContent = `רשת כיתתית מאומתת (${clientIp})`;
+        dot.className = "net-led online";
+        textEl.textContent = `רשת כיתתית (${clientIp})`;
         if (wizNet) {
-            wizNet.className = "status-tag open";
-            wizNet.textContent = `מאומת אוטומטית ברשת הכיתה (${clientIp})`;
+            wizNet.className = "tag tag-green";
+            wizNet.textContent = `מאומת ברשת הכיתה (${clientIp})`;
         }
     } else {
-        dot.className = "net-dot remote";
+        dot.className = "net-led remote";
         textEl.textContent = `חיבור מרחוק (${clientIp})`;
         if (wizNet) {
-            wizNet.className = "status-tag alert";
-            wizNet.textContent = `רשת חיצונית (${clientIp}) — נדרש חיבור ל-Hotspot הכיתתי`;
+            wizNet.className = "tag tag-red";
+            wizNet.textContent = `רשת חיצונית (${clientIp}) — נדרש Hotspot כיתתי`;
         }
     }
 }
@@ -245,29 +245,26 @@ function renderAttendance(att) {
     const isLecturer = currentUser.role === "lecturer";
     const isOpen = Boolean(att.is_open);
 
-    // Header dot & course title
     document.getElementById("navAttendanceStatusDot").className =
-        `dot-indicator ${isOpen ? "open" : "closed"}`;
+        `status-led ${isOpen ? "open" : "closed"}`;
     document.getElementById("navCourseSubtitle").textContent = att.course_name;
     document.getElementById("wizCourseName").textContent = att.course_name;
 
-    // Student View: Closed Waiting Card vs 3-Step Wizard
     if (!isLecturer) {
         document.getElementById("studentClosedGateCard").classList.toggle("hidden", isOpen);
         document.getElementById("studentWizardCard").classList.toggle("hidden", !isOpen);
     }
 
-    // Lecturer Strip Metrics
     const kpiState = document.getElementById("kpiSessionState");
     const toggleBtn = document.getElementById("masterToggleOpenBtn");
     if (isOpen) {
-        kpiState.className = "status-tag open";
+        kpiState.className = "tag tag-green";
         kpiState.textContent = "פתוח לסטודנטים";
         toggleBtn.textContent = "סגירת רישום נוכחות";
     } else {
-        kpiState.className = "status-tag closed";
+        kpiState.className = "tag tag-amber";
         kpiState.textContent = "סגור לסטודנטים";
-        toggleBtn.textContent = "פתיחת רישום נוכחות לכיתה";
+        toggleBtn.textContent = "פתיחת רישום נוכחות";
     }
 
     document.getElementById("statRosterCount").textContent = att.roster.length;
@@ -285,7 +282,6 @@ function renderAttendance(att) {
     const qrAnchor = document.getElementById("qrLinkAnchor");
     if (qrAnchor) qrAnchor.href = att.qr_url;
 
-    // Set classroom photo on both Student and Lecturer image elements
     const stuImg = document.getElementById("studentPhotoImg");
     const lecImg = document.getElementById("lecturerPhotoImg");
     if (att.annotated_photo_b64) {
@@ -308,29 +304,27 @@ function renderAttendance(att) {
         }
     });
 
-    // If the logged-in student already checked in, sync their claimed box
     const myCheckIn = checkedInMap[currentUser.full_name];
     document.getElementById("step3DoneNotice").classList.toggle("hidden", !myCheckIn);
 
     renderPhotoOverlays(att.detected_boxes || [], boxClaims);
     updateSelectedBoxUI();
 
-    // Lecturer Roster Table
     const tbody = document.getElementById("attendanceTableBody");
     tbody.innerHTML = "";
     att.roster.forEach((st) => {
         const chk = checkedInMap[st.name];
         const tr = document.createElement("tr");
-        let statusHtml = `<span class="status-tag closed">טרם דיווח</span>`;
+        let statusHtml = `<span class="tag tag-amber">טרם דיווח</span>`;
         let boxText = "-";
         let ipText = "-";
 
         if (chk) {
             const owners = chk.claimed_box_id ? boxClaims[chk.claimed_box_id] || [] : [];
             if (owners.length > 1) {
-                statusHtml = `<span class="status-tag alert">התנגשות מושב #${chk.claimed_box_id}</span>`;
+                statusHtml = `<span class="tag tag-red">התנגשות מושב #${chk.claimed_box_id}</span>`;
             } else {
-                statusHtml = `<span class="status-tag open">נוכח מאומת</span>`;
+                statusHtml = `<span class="tag tag-green">נוכח מאומת</span>`;
             }
             boxText = chk.claimed_box_id ? `#${chk.claimed_box_id}` : "-";
             ipText = `<code>${chk.client_ip}</code>`;
@@ -370,7 +364,6 @@ function renderPhotoOverlays(boxes, boxClaims) {
             const owners = boxClaims[b.box_id] || [];
             const isSelected = interactive && Number(selectedPinId) === Number(b.box_id);
 
-            // If this box is currently selected by the student, draw a clear frame around the person!
             if (isSelected) {
                 const leftPct = (b.x1 / natW) * 100;
                 const topPct = (b.y1 / natH) * 100;
@@ -385,11 +378,11 @@ function renderPhotoOverlays(boxes, boxClaims) {
 
             if (owners.length > 1) {
                 stateClass = "collision";
-                labelText = `! ${b.box_id}`;
+                labelText = `!${b.box_id}`;
                 tooltip = `התנגשות מושב #${b.box_id}: ${owners.join(", ")}`;
             } else if (owners.length === 1) {
                 stateClass = "claimed";
-                labelText = `✓ ${owners[0].split(" ")[0]}`;
+                labelText = `${owners[0].split(" ")[0]}`;
                 tooltip = `מושב #${b.box_id} — ${owners[0]}`;
             }
 
@@ -517,7 +510,7 @@ async function toggleAttendanceOpenState() {
 async function submitStudentCheckIn() {
     const checkbox = document.getElementById("presentCheckbox");
     if (!checkbox.checked) {
-        showToast("יש לסמן את תיבת ההצהרה לפני שליחת הנוכחות.", "error");
+        showToast("יש לאשר את הצהרת הנוכחות לפני השליחה.", "error");
         return;
     }
 
@@ -666,12 +659,12 @@ async function uploadClassroomPhoto(event) {
 }
 
 // =====================================================================
-// 4. FEATURE 2: ACADEMIC Q&A FORUM (TOGGLEABLE LIKE, 0 INITIAL LIKES)
+// 4. FEATURE 2: ACADEMIC Q&A DISCUSSION BOARD (TOGGLEABLE LIKE, 0 INITIAL)
 // =====================================================================
 
 function setCommentFilter(filter) {
     commentFilter = filter;
-    document.querySelectorAll(".seg-sm-btn").forEach((btn) => {
+    document.querySelectorAll(".seg-sm").forEach((btn) => {
         btn.classList.toggle("active", btn.getAttribute("data-filter") === filter);
     });
     if (currentAppState) renderComments(currentAppState.comments);
@@ -680,7 +673,7 @@ function setCommentFilter(filter) {
 function renderComments(comments) {
     const container = document.getElementById("commentsListContainer");
     if (!comments || !comments.length) {
-        container.innerHTML = `<p class="box-sub">אין שאלות להצגה.</p>`;
+        container.innerHTML = `<p class="card-sub">אין שאלות להצגה.</p>`;
         return;
     }
 
@@ -692,38 +685,39 @@ function renderComments(comments) {
     });
 
     if (!filtered.length) {
-        container.innerHTML = `<p class="box-sub">אין שאלות התואמות לסינון הנוכחי.</p>`;
+        container.innerHTML = `<p class="card-sub">אין שאלות התואמות לסינון הנוכחי.</p>`;
         return;
     }
 
     container.innerHTML = filtered
         .map((c) => {
-            const likedClass = c.liked_by_me ? "liked" : "";
+            const likedClass = c.liked_by_me ? "active" : "";
             const likeLabel = c.liked_by_me
-                ? `דירגת (${c.upvotes}) · לחץ לביטול`
-                : `דירוג +1 (${c.upvotes})`;
+                ? `מדורג (${c.upvotes}) · ביטול`
+                : `דירוג (${c.upvotes})`;
 
             return `
-            <div class="forum-row ${c.pinned ? "pinned" : ""} ${c.resolved ? "resolved" : ""}">
-                <div class="forum-meta">
+            <div class="thread-item ${c.pinned ? "pinned" : ""} ${c.resolved ? "resolved" : ""}">
+                <div class="thread-top">
                     <div>
-                        <span class="forum-author">${c.author}</span>
-                        <span class="forum-tag">${c.category || "שאלה על החומר"}</span>
-                        ${c.pinned ? `<span class="forum-tag">מוצמד</span>` : ""}
-                        ${c.resolved ? `<span class="status-tag open">נענה</span>` : ""}
+                        <span class="thread-author">${c.author}</span>
+                        <span class="meta-pill">${c.category || "שאלה על החומר"}</span>
+                        ${c.pinned ? `<span class="meta-pill">מוצמד</span>` : ""}
+                        ${c.resolved ? `<span class="tag tag-green">נענה</span>` : ""}
                         <span style="margin-right:6px;">${c.created_at}</span>
                     </div>
                     <div class="btn-group">
-                        <button class="btn-like ${likedClass}" onclick="toggleCommentLike('${c.comment_id}')">
-                            ${likeLabel}
+                        <button class="vote-chip ${likedClass}" onclick="toggleCommentLike('${c.comment_id}')">
+                            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
+                            <span>${likeLabel}</span>
                         </button>
                         ${
                             isLecturer
                                 ? `
-                            <button class="btn-outline btn-sm" onclick="pinComment('${c.comment_id}')">
+                            <button class="btn btn-secondary btn-sm" onclick="pinComment('${c.comment_id}')">
                                 ${c.pinned ? "ביטול הצמדה" : "הצמד"}
                             </button>
-                            <button class="btn-outline btn-sm" onclick="resolveComment('${c.comment_id}')">
+                            <button class="btn btn-secondary btn-sm" onclick="resolveComment('${c.comment_id}')">
                                 ${c.resolved ? "פתיחה מחדש" : "סמן כנענה"}
                             </button>
                         `
@@ -732,11 +726,11 @@ function renderComments(comments) {
                     </div>
                 </div>
 
-                <div class="forum-body">${c.text}</div>
+                <div class="thread-body">${c.text}</div>
 
                 ${
                     c.lecturer_reply
-                        ? `<div class="forum-reply">
+                        ? `<div class="thread-reply">
                             <strong>תשובת מרצה:</strong> ${c.lecturer_reply}
                            </div>`
                         : ""
@@ -744,9 +738,9 @@ function renderComments(comments) {
 
                 ${
                     isLecturer
-                        ? `<div class="inline-form-bar" style="margin-top:8px;margin-bottom:0;">
-                            <input id="replyInput_${c.comment_id}" type="text" placeholder="הוספת תשובת מרצה..." class="input-std" style="flex:1;padding:5px 8px;font-size:12.5px;" />
-                            <button class="btn-outline btn-sm" onclick="submitLecturerReply('${c.comment_id}')">שמור תשובה</button>
+                        ? `<div class="inline-bar" style="margin-top:10px;margin-bottom:0;">
+                            <input id="replyInput_${c.comment_id}" type="text" placeholder="כתיבת תשובת מרצה..." class="input input-sm" style="flex:1;" />
+                            <button class="btn btn-secondary btn-sm" onclick="submitLecturerReply('${c.comment_id}')">שמירה</button>
                            </div>`
                         : ""
                 }
@@ -785,7 +779,7 @@ async function submitComment() {
         document.getElementById("commentText").value = "";
         currentAppState.comments = data.comments;
         renderComments(data.comments);
-        showToast("השאלה פורסמה בלוח הקורס (ללא לייק אוטומטי).");
+        showToast("השאלה פורסמה בלוח הקורס.");
     }
 }
 
@@ -800,7 +794,7 @@ async function toggleCommentLike(commentId) {
         body: JSON.stringify({
             comment_id: commentId,
             voter_key: currentUser.email,
-            strict: false, // Allows toggling (+1 on first click, -1 / remove on second click)
+            strict: false,
         }),
     });
     const data = await res.json();
@@ -872,7 +866,7 @@ function renderPolls(poll) {
     const container = document.getElementById("activePollContainer");
     const cancelBtn = document.getElementById("cancelPollVoteBtn");
     if (!poll) {
-        container.innerHTML = `<p class="box-sub">אין סקר פעיל כרגע.</p>`;
+        container.innerHTML = `<p class="card-sub">אין סקר פעיל כרגע.</p>`;
         cancelBtn.classList.add("hidden");
         return;
     }
@@ -885,16 +879,16 @@ function renderPolls(poll) {
             const pct = poll.percentages[opt] || 0;
             const isMine = poll.my_choice === opt;
             return `
-            <div class="poll-row ${isMine ? "selected-option" : ""}" onclick="voteInPoll('${poll.poll_id}', '${opt.replace(/'/g, "\\'")}')">
+            <div class="poll-option ${isMine ? "chosen" : ""}" onclick="voteInPoll('${poll.poll_id}', '${opt.replace(/'/g, "\\'")}')">
                 <div class="row-between">
                     <div>
                         <strong>${opt}</strong>
-                        ${isMine ? `<span class="status-tag open" style="margin-right:6px;">הבחירה שלך (לחץ שוב לביטול)</span>` : ""}
+                        ${isMine ? `<span class="tag tag-green" style="margin-right:8px;">הבחירה שלך</span>` : ""}
                     </div>
-                    <span style="font-size:12.5px;font-weight:600;">${count} קולות (${pct}%)</span>
+                    <span style="font-size:12.5px;font-weight:600;color:#334155;">${count} קולות (${pct}%)</span>
                 </div>
-                <div class="poll-progress">
-                    <div class="poll-progress-bar" style="width:${pct}%;"></div>
+                <div class="poll-track">
+                    <div class="poll-fill" style="width:${pct}%;"></div>
                 </div>
             </div>
         `;
@@ -902,8 +896,8 @@ function renderPolls(poll) {
         .join("");
 
     container.innerHTML = `
-        <div style="font-weight:700;font-size:14.5px;margin-bottom:4px;">${poll.question}</div>
-        <div class="box-sub" style="margin-bottom:10px;">סה"כ משתתפים בסקר: ${poll.total_votes}</div>
+        <div style="font-weight:700;font-size:14.5px;margin-bottom:2px;">${poll.question}</div>
+        <div class="card-sub" style="margin-bottom:12px;">סה"כ מצביעים: ${poll.total_votes}</div>
         ${optionsHtml}
     `;
 }
@@ -1002,23 +996,23 @@ async function launchCustomPoll() {
 function renderSummaries(summaries) {
     const container = document.getElementById("summariesContainer");
     if (!summaries || !summaries.length) {
-        container.innerHTML = `<p class="box-sub">טרם הופקו סיכומי הרצאות.</p>`;
+        container.innerHTML = `<p class="card-sub">טרם הופקו סיכומי הרצאות.</p>`;
         return;
     }
     container.innerHTML = summaries
         .map(
             (s) => `
-        <div class="summary-card">
+        <div class="summary-block">
             <div class="row-between">
                 <h3>${s.title}</h3>
-                <span class="forum-tag">${s.engine_used}</span>
+                <span class="meta-pill">${s.engine_used}</span>
             </div>
-            <p style="font-size:13px;margin:6px 0;">${s.overview}</p>
-            <strong>מושגי מפתח:</strong>
+            <p style="font-size:13px;margin:6px 0;color:#334155;">${s.overview}</p>
+            <strong style="font-size:12.5px;">מושגי מפתח:</strong>
             <ul>${s.key_concepts.map((c) => `<li>${c}</li>`).join("")}</ul>
-            <strong>שאלות שעלו בהרצאה:</strong>
+            <strong style="font-size:12.5px;">שאלות שעלו בהרצאה:</strong>
             <ul>${s.questions_raised.map((q) => `<li>${q}</li>`).join("")}</ul>
-            <strong>משימות להמשך:</strong>
+            <strong style="font-size:12.5px;">משימות להמשך:</strong>
             <ul>${s.action_items.map((a) => `<li>${a}</li>`).join("")}</ul>
         </div>
     `
@@ -1071,9 +1065,9 @@ function renderHomework(comp) {
     tbody.innerHTML = "";
     (comp.ranked_reviews || []).forEach((r, idx) => {
         const tr = document.createElement("tr");
-        const strengthsHtml = r.strengths.map((s) => `<div>• ${s}</div>`).join("");
+        const strengthsHtml = r.strengths.map((s) => `<div>— ${s}</div>`).join("");
         const impHtml = r.improvements
-            .map((i) => `<div style="color:#6b7280;">המלצה: ${i}</div>`)
+            .map((i) => `<div style="color:#64748b;">המלצה: ${i}</div>`)
             .join("");
         tr.innerHTML = `
             <td><strong>#${idx + 1}</strong></td>

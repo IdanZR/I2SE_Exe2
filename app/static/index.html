@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>אוניברסיטת אריאל — מערכת הוראה ונוכחות אקדמית (I2SE Ex2)</title>
+    <title>אוניברסיטת אריאל — פורטל הוראה ונוכחות אקדמית</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -11,68 +11,99 @@
 </head>
 <body>
     <!-- ====================================================================
-         VIEW 1: ACADEMIC LOGIN SCREEN
+         VIEW 1: EXECUTIVE ACADEMIC LOGIN SCREEN
          ==================================================================== -->
-    <div id="loginScreen" class="login-wrapper">
-        <div class="login-card">
-            <div class="login-brand-bar">
-                <div class="uni-emblem">AU</div>
-                <div>
-                    <div class="uni-name">אוניברסיטת אריאל בשומרון</div>
-                    <div class="uni-faculty">הפקולטה להנדסה · המחלקה למדעי המחשב</div>
+    <div id="loginScreen" class="login-page">
+        <div class="login-container">
+            <!-- Institutional Brand Side -->
+            <div class="login-brand-side">
+                <div class="brand-lockup">
+                    <div class="au-monogram">AU</div>
+                    <div>
+                        <div class="brand-uni">אוניברסיטת אריאל בשומרון</div>
+                        <div class="brand-dept">הפקולטה להנדסה · המחלקה למדעי המחשב</div>
+                    </div>
+                </div>
+
+                <div class="brand-copy">
+                    <div class="brand-overline">I2SE · מערכת הוראה וניהול שיעור</div>
+                    <h1 class="brand-headline">פורטל אקדמי לניהול נוכחות, דיון כיתתי והערכת מטלות</h1>
+                    <p class="brand-desc">
+                        מערכת מאוחדת לאימות נוכחות כיתתית מבוססת רשת מקומית וספירת ראשים אוטומטית,
+                        ניהול שאלות וסקרים בזמן אמת, סיכום הרצאות וסקירת עומק למאגרי קוד.
+                    </p>
+                </div>
+
+                <div class="brand-specs">
+                    <div class="spec-item">
+                        <span class="spec-dot"></span>
+                        <span>אימות רשת כיתתית (Hotspot) והצלבה ויזואלית מול תמונת הכיתה</span>
+                    </div>
+                    <div class="spec-item">
+                        <span class="spec-dot"></span>
+                        <span>ניהול רשימות סטודנטים דינמיות וייצוא גיליונות נוכחות</span>
+                    </div>
+                    <div class="spec-item">
+                        <span class="spec-dot"></span>
+                        <span>גישה מרחוק לסיכומי הרצאות והשוואת מטלות GitHub</span>
+                    </div>
                 </div>
             </div>
 
-            <div class="login-body">
-                <h1 class="login-title">כניסה למערכת הקורס</h1>
-                <p class="login-subtitle">הזן פרטים מזהים לכניסה לממשק הסטודנט או המרצה</p>
+            <!-- Form Side -->
+            <div class="login-form-side">
+                <div class="form-head">
+                    <h2>הזדהות וכניסה למערכת</h2>
+                    <p>הזן את פרטיך האקדמיים להמשך לממשק הסטודנט או המרצה</p>
+                </div>
 
-                <div class="role-segmented">
-                    <button type="button" id="loginTabStudent" class="seg-btn active" onclick="setLoginMode('student')">
-                        כניסת סטודנט
+                <div class="segmented-control">
+                    <button type="button" id="loginTabStudent" class="seg-item active" onclick="setLoginMode('student')">
+                        סטודנט
                     </button>
-                    <button type="button" id="loginTabLecturer" class="seg-btn" onclick="setLoginMode('lecturer')">
-                        כניסת מרצה
+                    <button type="button" id="loginTabLecturer" class="seg-item" onclick="setLoginMode('lecturer')">
+                        מרצה
                     </button>
                 </div>
 
                 <form id="loginForm" onsubmit="handleLoginSubmit(event)">
-                    <div class="grid-2">
-                        <div class="form-field">
+                    <div class="field-grid-2">
+                        <div class="field">
                             <label for="loginFirstName">שם פרטי</label>
-                            <input id="loginFirstName" type="text" placeholder="שם פרטי" required class="input-std" />
+                            <input id="loginFirstName" type="text" placeholder="ישראל" required class="input" />
                         </div>
-                        <div class="form-field">
+                        <div class="field">
                             <label for="loginLastName">שם משפחה</label>
-                            <input id="loginLastName" type="text" placeholder="שם משפחה" required class="input-std" />
+                            <input id="loginLastName" type="text" placeholder="ישראלי" required class="input" />
                         </div>
                     </div>
 
-                    <div class="form-field">
-                        <label for="loginEmail">כתובת דוא"ל אקדמית</label>
-                        <input id="loginEmail" type="email" placeholder="username@ariel.ac.il" required class="input-std dir-ltr" />
+                    <div class="field">
+                        <label for="loginEmail">דוא"ל אקדמי</label>
+                        <input id="loginEmail" type="email" placeholder="name@ariel.ac.il" required class="input dir-ltr" />
                     </div>
 
-                    <div id="lecturerPassGroup" class="form-field hidden">
-                        <label for="loginPasscode">קוד אימות מרצה (לדמו: 1234)</label>
-                        <input id="loginPasscode" type="password" value="1234" class="input-std dir-ltr" />
+                    <div id="lecturerPassGroup" class="field hidden">
+                        <label for="loginPasscode">קוד אימות מרצה</label>
+                        <input id="loginPasscode" type="password" value="1234" placeholder="הזן קוד אימות" class="input dir-ltr" />
+                        <span class="field-note">קוד הדגמה במטלה: 1234</span>
                     </div>
 
-                    <div id="loginErrorBox" class="error-banner hidden"></div>
+                    <div id="loginErrorBox" class="inline-alert error hidden"></div>
 
-                    <button type="submit" class="btn-primary btn-full" style="margin-top: 6px;">
-                        התחברות למערכת
+                    <button type="submit" class="btn btn-primary btn-full btn-md" style="margin-top: 8px;">
+                        כניסה לפורטל
                     </button>
                 </form>
 
-                <div class="demo-login-footer">
-                    <span class="demo-footer-label">פרופילים מהירים לבדיקת המערכת:</span>
-                    <div class="demo-links">
-                        <button type="button" class="btn-link" onclick="quickLogin('lecturer')">ד"ר בועז (מרצה)</button>
-                        <span class="sep">·</span>
-                        <button type="button" class="btn-link" onclick="quickLogin('student1')">עידן כהן (סטודנט)</button>
-                        <span class="sep">·</span>
-                        <button type="button" class="btn-link" onclick="quickLogin('student2')">נועה לוי (סטודנטית)</button>
+                <div class="quick-access">
+                    <span class="quick-label">כניסה מהירה להדגמה:</span>
+                    <div class="quick-links">
+                        <button type="button" class="link-btn" onclick="quickLogin('lecturer')">ד"ר בועז (מרצה)</button>
+                        <span class="dot-sep"></span>
+                        <button type="button" class="link-btn" onclick="quickLogin('student1')">עידן כהן (סטודנט)</button>
+                        <span class="dot-sep"></span>
+                        <button type="button" class="link-btn" onclick="quickLogin('student2')">נועה לוי (סטודנטית)</button>
                     </div>
                 </div>
             </div>
@@ -80,209 +111,226 @@
     </div>
 
     <!-- ====================================================================
-         VIEW 2: AUTHENTICATED UNIVERSITY PORTAL
+         VIEW 2: AUTHENTICATED ENTERPRISE ACADEMIC PORTAL
          ==================================================================== -->
     <div id="appShell" class="app-shell hidden">
-        <!-- Clean Academic Top Header -->
-        <header class="portal-header">
-            <div class="header-inner">
-                <div class="header-right">
-                    <div class="uni-emblem-sm">AU</div>
-                    <div class="header-titles">
-                        <span class="header-uni">אוניברסיטת אריאל</span>
-                        <span class="header-sep">/</span>
-                        <strong id="navCourseSubtitle" class="header-course">תכנות מונחה עצמים והנדסת תוכנה</strong>
+        <!-- Top Navigation Bar -->
+        <header class="app-header">
+            <div class="header-wrap">
+                <div class="header-brand">
+                    <div class="au-monogram-sm">AU</div>
+                    <div class="header-context">
+                        <span class="ctx-uni">אוניברסיטת אריאל</span>
+                        <span class="ctx-slash">/</span>
+                        <span id="navCourseSubtitle" class="ctx-course">תכנות מונחה עצמים והנדסת תוכנה</span>
                     </div>
                 </div>
 
-                <nav class="header-nav">
-                    <button class="nav-link active" data-tab="tab-attendance" onclick="switchTab('tab-attendance')">
-                        נוכחות בשיעור
-                        <span id="navAttendanceStatusDot" class="dot-indicator closed"></span>
+                <nav class="primary-nav">
+                    <button class="nav-item active" data-tab="tab-attendance" onclick="switchTab('tab-attendance')">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
+                        <span>נוכחות</span>
+                        <span id="navAttendanceStatusDot" class="status-led closed"></span>
                     </button>
-                    <button class="nav-link" data-tab="tab-comments" onclick="switchTab('tab-comments')">
-                        דיון ושאלות כיתה
+                    <button class="nav-item" data-tab="tab-comments" onclick="switchTab('tab-comments')">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                        <span>דיון כיתתי</span>
                     </button>
-                    <button class="nav-link" data-tab="tab-polls" onclick="switchTab('tab-polls')">
-                        סקר שיעור
+                    <button class="nav-item" data-tab="tab-polls" onclick="switchTab('tab-polls')">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+                        <span>סקר שיעור</span>
                     </button>
-                    <button class="nav-link" data-tab="tab-video" onclick="switchTab('tab-video')">
-                        סיכומי הרצאות
+                    <button class="nav-item" data-tab="tab-video" onclick="switchTab('tab-video')">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                        <span>סיכומי הרצאות</span>
                     </button>
-                    <button class="nav-link" data-tab="tab-homework" onclick="switchTab('tab-homework')">
-                        בדיקת והשוואת מטלות
+                    <button class="nav-item" data-tab="tab-homework" onclick="switchTab('tab-homework')">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                        <span>השוואת מטלות</span>
                     </button>
                 </nav>
 
-                <!-- Passive Auto-Detected Network Status & User Profile -->
-                <div class="header-left">
-                    <div id="autoNetworkBadge" class="net-status-passive" title="זיהוי רשת אוטומטי ע״י השרת">
-                        <span class="net-dot online"></span>
-                        <span id="autoNetworkText">רשת כיתתית מאומתת</span>
+                <div class="header-meta">
+                    <div id="autoNetworkBadge" class="net-indicator" title="סטטוס רשת מזוהה אוטומטית">
+                        <span class="net-led online"></span>
+                        <span id="autoNetworkText">רשת כיתתית</span>
                     </div>
 
-                    <div class="user-chip">
-                        <span id="userFullNameLabel" class="user-chip-name">-</span>
-                        <span id="userRolePill" class="role-badge">סטודנט</span>
-                        <button class="btn-text-logout" onclick="handleLogout()">יציאה</button>
+                    <div class="user-menu">
+                        <span id="userFullNameLabel" class="user-name">-</span>
+                        <span id="userRolePill" class="user-role">סטודנט</span>
+                        <button class="logout-btn" onclick="handleLogout()" title="התנתקות והחלפת משתמש">
+                            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                            <span>יציאה</span>
+                        </button>
                     </div>
                 </div>
             </div>
         </header>
 
-        <!-- Lecturer Guide Modal (Opened on demand so it never clutters the dashboard) -->
-        <div id="lecturerGuideModal" class="modal-overlay hidden">
-            <div class="modal-box">
-                <div class="modal-top">
-                    <h3>מדריך עבודה למרצה — הפעלת המערכת בשיעור</h3>
-                    <button class="btn-close" onclick="toggleLecturerGuideModal(false)">✕</button>
+        <!-- Lecturer Guide Modal -->
+        <div id="lecturerGuideModal" class="modal-backdrop hidden">
+            <div class="modal-dialog">
+                <div class="modal-head">
+                    <h3>מדריך הפעלה למרצה</h3>
+                    <button class="icon-close" onclick="toggleLecturerGuideModal(false)" aria-label="סגור">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
                 </div>
-                <ol class="guide-ordered-list">
+                <ol class="guide-steps">
                     <li>
-                        <strong>פתיחת רשת כיתתית (Hotspot) וטעינת רשימה:</strong>
-                        הפעל נקודה חמה ניידת בלפטופ וודא שרשימת הסטודנטים של הקורס טעונה (ניתן להעלות כל קובץ CSV בלשונית "רשימת סטודנטים").
+                        <strong>הגדרת רשת כיתתית (Hotspot) וטעינת רשימה</strong>
+                        <p>הפעל נקודה חמה ניידת בלפטופ. בלשונית "רשימת סטודנטים" ניתן להעלות קובץ CSV לכל קורס.</p>
                     </li>
                     <li>
-                        <strong>צילום הכיתה ופתיחת הרישום בזמן אמת:</strong>
-                        לחץ על "העלאת תמונת כיתה" או על "פתיחת רישום נוכחות". המערכת סופרת אוטומטית את הראשים בתמונה וממקמת נקודות זיהוי ממוספרות.
+                        <strong>העלאת תמונת הכיתה ופתיחת הסשן בזמן אמת</strong>
+                        <p>העלה צילום של הכיתה או לחץ על "פתיחת רישום נוכחות". המערכת סופרת אוטומטית את הנוכחים וממקמת מוקדי זיהוי ממוספרים.</p>
                     </li>
                     <li>
-                        <strong>סימון מדורג ע"י הסטודנטים:</strong>
-                        ברגע שהרישום פתוח, הסטודנטים בכיתה עוברים תהליך בן 3 שלבים: אימות פרטים ורשת אוטומטי, לחיצה על דמותם בתמונה (עם תקריב אימות), ושליחה.
+                        <strong>דיווח מדורג ע"י הסטודנטים</strong>
+                        <p>הסטודנטים סורקים את קוד ה-QR ועוברים תהליך בן 3 שלבים: אימות פרטים ורשת, סימון דמותם בתמונה עם תצוגת תקריב, ואישור סופי.</p>
                     </li>
                     <li>
-                        <strong>בקרת הצלבה וייצוא לאקסל:</strong>
-                        המערכת מצליבה בין מספר הדיווחים למספר הראשים שנספרו בתמונה ומתריעה על כפילויות מושבים. בסיום ניתן להוריד קובץ CSV/Excel.
+                        <strong>בקרת הצלבה וייצוא גיליון</strong>
+                        <p>המערכת משווה בין מספר המדווחים לספירת התמונה, מתריעה על התנגשויות מושבים, ומאפשרת הורדת קובץ CSV תומך Excel.</p>
                     </li>
                 </ol>
-                <div style="text-align: left; margin-top: 14px;">
-                    <button class="btn-primary btn-sm" onclick="toggleLecturerGuideModal(false)">סגור מדריך</button>
+                <div class="modal-foot">
+                    <button class="btn btn-primary btn-sm" onclick="toggleLecturerGuideModal(false)">סגור</button>
                 </div>
             </div>
         </div>
 
-        <main class="page-container">
-            <div id="toastBox" class="toast-bar hidden"></div>
+        <main class="workspace">
+            <div id="toastBox" class="toast hidden"></div>
 
             <!-- ============================================================
                  TAB 1: ATTENDANCE
                  ============================================================ -->
-            <section id="tab-attendance" class="tab-view active">
+            <section id="tab-attendance" class="tab-pane active">
 
-                <!-- ========================================================
-                     PART A: LECTURER ATTENDANCE INTERFACE (Lecturer Only)
-                     ======================================================== -->
+                <!-- LECTURER VIEW (Lecturer Only) -->
                 <div class="lecturer-only hidden">
-                    <!-- Compact Single-Line Lecturer Control & Summary Bar -->
-                    <div class="lecturer-summary-strip">
-                        <div class="strip-group">
-                            <span class="strip-label">מצב סשן:</span>
-                            <span id="kpiSessionState" class="status-tag closed">סגור לסטודנטים</span>
-                            <button id="masterToggleOpenBtn" class="btn-primary btn-sm" onclick="toggleAttendanceOpenState()">
-                                פתיחת רישום נוכחות לכיתה
+                    <!-- Executive Status & Metrics Bar -->
+                    <div class="toolbar-strip">
+                        <div class="toolbar-cluster">
+                            <span class="label-muted">סטטוס סשן</span>
+                            <span id="kpiSessionState" class="tag tag-amber">סגור לסטודנטים</span>
+                            <button id="masterToggleOpenBtn" class="btn btn-primary btn-sm" onclick="toggleAttendanceOpenState()">
+                                פתיחת רישום נוכחות
                             </button>
                         </div>
 
-                        <div class="strip-metrics">
-                            <div class="strip-metric">
-                                <span>רשומים:</span>
-                                <strong id="statRosterCount">0</strong>
+                        <div class="metrics-inline">
+                            <div class="m-item">
+                                <span class="m-key">רשומים</span>
+                                <span id="statRosterCount" class="m-val">0</span>
                             </div>
-                            <span class="strip-divider">|</span>
-                            <div class="strip-metric">
-                                <span>דיווחו:</span>
-                                <strong id="statReportedCount">0</strong>
+                            <span class="v-sep"></span>
+                            <div class="m-item">
+                                <span class="m-key">דיווחו</span>
+                                <span id="statReportedCount" class="m-val">0</span>
                             </div>
-                            <span class="strip-divider">|</span>
-                            <div class="strip-metric">
-                                <span>נספרו בתמונה (AI):</span>
-                                <strong id="statPhotoCount">0</strong>
+                            <span class="v-sep"></span>
+                            <div class="m-item">
+                                <span class="m-key">נספרו בתמונה</span>
+                                <span id="statPhotoCount" class="m-val">0</span>
                             </div>
-                            <span class="strip-divider">|</span>
-                            <div class="strip-metric">
-                                <span>בקרת הצלבה:</span>
-                                <strong id="statValidationStatus">-</strong>
+                            <span class="v-sep"></span>
+                            <div class="m-item">
+                                <span class="m-key">הצלבה</span>
+                                <span id="statValidationStatus" class="m-val-text">-</span>
                             </div>
                         </div>
 
-                        <div class="strip-actions">
-                            <button class="btn-outline btn-sm" onclick="toggleLecturerGuideModal(true)">
-                                מדריך הפעלה למרצה
+                        <div class="toolbar-cluster">
+                            <button class="btn btn-ghost btn-sm" onclick="toggleLecturerGuideModal(true)">
+                                מדריך הפעלה
                             </button>
-                            <button class="btn-outline btn-sm" onclick="downloadAttendanceCSV()">
-                                ייצוא לאקסל (CSV)
+                            <button class="btn btn-secondary btn-sm" onclick="downloadAttendanceCSV()">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                <span>ייצוא CSV</span>
                             </button>
                         </div>
                     </div>
 
-                    <!-- Lecturer Sub-Navigation (Prevents stacking too many boxes on one screen) -->
-                    <div class="subnav-bar">
-                        <button id="lecSubTabPhotoBtn" class="subnav-btn active" onclick="switchLecturerSubView('photo')">
+                    <!-- Lecturer Sub-Tabs -->
+                    <div class="subtabs">
+                        <button id="lecSubTabPhotoBtn" class="subtab active" onclick="switchLecturerSubView('photo')">
                             תמונת הכיתה וקוד QR
                         </button>
-                        <button id="lecSubTabRosterBtn" class="subnav-btn" onclick="switchLecturerSubView('roster')">
-                            רשימת סטודנטים ודוח הצלבה (<span id="subTabReportedCount">0</span>/<span id="subTabRosterCount">0</span>)
+                        <button id="lecSubTabRosterBtn" class="subtab" onclick="switchLecturerSubView('roster')">
+                            רשימת סטודנטים ודוח הצלבה
+                            <span class="count-pill"><span id="subTabReportedCount">0</span>/<span id="subTabRosterCount">0</span></span>
                         </button>
                     </div>
 
-                    <!-- Lecturer Sub-View 1: Classroom Photo & Compact QR Sidebar -->
-                    <div id="lecSubViewPhoto" class="lec-photo-layout">
-                        <div class="panel-box">
-                            <div class="box-header">
+                    <!-- Lecturer Sub-View 1: Photo & QR -->
+                    <div id="lecSubViewPhoto" class="lec-grid">
+                        <div class="card">
+                            <div class="card-head">
                                 <div>
-                                    <h2>תמונת הכיתה ומוקדי זיהוי (AI Headcount)</h2>
-                                    <p class="box-sub" id="statValidationDetails">נספרו 36 סטודנטים בתמונה.</p>
+                                    <h2>תמונת הכיתה וספירה אוטומטית</h2>
+                                    <p id="statValidationDetails" class="card-sub">נספרו 36 סטודנטים בתמונה.</p>
                                 </div>
                                 <div class="btn-group">
-                                    <label class="btn-primary btn-sm">
-                                        העלאת תמונת כיתה בזמן אמת
+                                    <label class="btn btn-primary btn-sm">
+                                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                        <span>העלאת תמונת כיתה</span>
                                         <input id="photoUploadInput" type="file" accept="image/*" hidden onchange="uploadClassroomPhoto(event)" />
                                     </label>
-                                    <button class="btn-outline btn-sm" onclick="togglePhotoPins()">
-                                        הצג/הסתר נקודות זיהוי
+                                    <button class="btn btn-secondary btn-sm" onclick="togglePhotoPins()">
+                                        הצג/הסתר נקודות
                                     </button>
                                 </div>
                             </div>
 
-                            <div class="photo-stage">
+                            <div class="photo-viewport">
                                 <img id="lecturerPhotoImg" src="" alt="Classroom Photo" />
-                                <div id="lecturerPinsOverlay" class="pins-overlay"></div>
+                                <div id="lecturerPinsOverlay" class="pins-layer"></div>
                             </div>
 
-                            <div class="legend-strip">
-                                <span><i class="legend-dot navy"></i> טרם סומן</span>
-                                <span><i class="legend-dot emerald"></i> אומת ע"י סטודנט</span>
-                                <span><i class="legend-dot crimson"></i> התנגשות מושב</span>
+                            <div class="legend-row">
+                                <span class="legend-item"><i class="l-dot navy"></i>טרם סומן</span>
+                                <span class="legend-item"><i class="l-dot green"></i>אומת ע"י סטודנט</span>
+                                <span class="legend-item"><i class="l-dot red"></i>התנגשות מושב</span>
                             </div>
                         </div>
 
-                        <div class="panel-box side-box">
-                            <h2>קוד QR להקרנה בכיתה</h2>
-                            <p class="box-sub">סשן פעיל: <code id="sessionIdText">-</code></p>
-                            <a id="qrLinkAnchor" href="#" target="_blank" rel="noopener" class="qr-holder" title="סרוק מהטלפון או לחץ לפתיחת הקישור">
+                        <div class="card qr-sidebar">
+                            <div class="card-head compact-head">
+                                <div>
+                                    <h2>סריקת QR בכיתה</h2>
+                                    <p class="card-sub">מזהה סשן: <code id="sessionIdText">-</code></p>
+                                </div>
+                            </div>
+
+                            <a id="qrLinkAnchor" href="#" target="_blank" rel="noopener" class="qr-canvas-link" title="סרוק מהטלפון או לחץ לפתיחה">
                                 <div id="qrSvgContainer"></div>
                             </a>
-                            <div id="hotspotUrlText" class="qr-link-box dir-ltr">-</div>
+                            <div id="hotspotUrlText" class="mono-url dir-ltr">-</div>
 
-                            <div class="form-field" style="margin-top: 8px; text-align: right;">
-                                <label for="qrHostSelect">כתובת רשת מקודדת ב-QR:</label>
-                                <select id="qrHostSelect" class="input-std" onchange="changeQrHostMode(this.value)">
-                                    <option value="">זיהוי אוטומטי (Wi-Fi / Hotspot פעיל)</option>
-                                    <option value="192.168.137.1:8000">נקודה חמה ווינדוס (192.168.137.1:8000)</option>
-                                    <option value="127.0.0.1:8000">בדיקה מקומית במחשב (127.0.0.1:8000)</option>
+                            <div class="field" style="margin-top: 10px; text-align: right;">
+                                <label for="qrHostSelect">כתובת רשת מקודדת</label>
+                                <select id="qrHostSelect" class="input input-sm" onchange="changeQrHostMode(this.value)">
+                                    <option value="">זיהוי אוטומטי (רשת פעילה)</option>
+                                    <option value="192.168.137.1:8000">נקודה חמה (192.168.137.1:8000)</option>
+                                    <option value="127.0.0.1:8000">בדיקה מקומית (127.0.0.1:8000)</option>
                                 </select>
                             </div>
 
-                            <div class="side-section">
-                                <div class="side-title">כלי בדיקה והדמיה (לדמו):</div>
-                                <div class="stack-btns">
-                                    <button class="btn-outline btn-sm btn-full" onclick="simulateScenario('match')">
+                            <div class="sidebar-divider"></div>
+
+                            <div class="sidebar-block">
+                                <div class="sidebar-label">תרחישי בדיקה להדגמה</div>
+                                <div class="stack-col">
+                                    <button class="btn btn-secondary btn-sm btn-full" onclick="simulateScenario('match')">
                                         הדמיית התאמה מלאה (36/36)
                                     </button>
-                                    <button class="btn-outline btn-sm btn-full" onclick="simulateScenario('collision')">
+                                    <button class="btn btn-secondary btn-sm btn-full" onclick="simulateScenario('collision')">
                                         הדמיית התנגשות על מושב #5
                                     </button>
-                                    <button class="btn-outline btn-sm btn-full" onclick="startNewSession()">
+                                    <button class="btn btn-ghost btn-sm btn-full" onclick="startNewSession()">
                                         איפוס נתוני סשן
                                     </button>
                                 </div>
@@ -290,40 +338,40 @@
                         </div>
                     </div>
 
-                    <!-- Lecturer Sub-View 2: Dynamic Roster Management & Cross-Validation Table -->
-                    <div id="lecSubViewRoster" class="panel-box hidden">
-                        <div class="box-header">
+                    <!-- Lecturer Sub-View 2: Roster & Cross-Validation -->
+                    <div id="lecSubViewRoster" class="card hidden">
+                        <div class="card-head">
                             <div>
-                                <h2>רשימת סטודנטים בקורס ודוח הצלבה</h2>
-                                <p class="box-sub">הרשימה דינמית וניתנת להחלפה לכל קורס באמצעות העלאת קובץ CSV.</p>
+                                <h2>רשימת סטודנטים ודוח הצלבה</h2>
+                                <p class="card-sub">רשימה דינמית הניתנת לטעינה והחלפה באמצעות קובץ CSV לכל קורס.</p>
                             </div>
                             <div class="btn-group">
-                                <label class="btn-outline btn-sm">
-                                    העלאת קובץ CSV
+                                <label class="btn btn-secondary btn-sm">
+                                    טעינת קובץ CSV
                                     <input type="file" accept=".csv,.txt" hidden onchange="uploadCustomRosterCSV(event)" />
                                 </label>
-                                <button class="btn-outline btn-sm" onclick="loadPresetRoster('oop')">קורס OOP (36)</button>
-                                <button class="btn-outline btn-sm" onclick="loadPresetRoster('algorithms')">קורס אלגוריתמים (10)</button>
+                                <button class="btn btn-secondary btn-sm" onclick="loadPresetRoster('oop')">קורס OOP (36)</button>
+                                <button class="btn btn-secondary btn-sm" onclick="loadPresetRoster('algorithms')">אלגוריתמים (10)</button>
                             </div>
                         </div>
 
-                        <div class="inline-form-bar">
-                            <input id="newStudentName" type="text" placeholder="שם סטודנט להוספה..." class="input-std input-w-md" />
-                            <input id="newStudentGroup" type="text" placeholder="קבוצה" class="input-std input-w-sm" />
-                            <button class="btn-outline btn-sm" onclick="addDynamicStudent()">הוסף סטודנט לרשימה</button>
+                        <div class="inline-bar">
+                            <input id="newStudentName" type="text" placeholder="הוספת סטודנט חדש (שם מלא)" class="input input-sm w-220" />
+                            <input id="newStudentGroup" type="text" placeholder="קבוצה" class="input input-sm w-120" />
+                            <button class="btn btn-secondary btn-sm" onclick="addDynamicStudent()">הוספה לרשימה</button>
                         </div>
 
-                        <div class="table-wrap">
-                            <table class="academic-table">
+                        <div class="table-shell">
+                            <table class="data-table">
                                 <thead>
                                     <tr>
-                                        <th>מס'</th>
+                                        <th>מזהה</th>
                                         <th>שם סטודנט</th>
                                         <th>דוא"ל</th>
                                         <th>קבוצה</th>
-                                        <th>סטטוס נוכחות</th>
-                                        <th>מושב בתמונה</th>
-                                        <th>כתובת רשת</th>
+                                        <th>סטטוס</th>
+                                        <th>מושב</th>
+                                        <th>כתובת IP</th>
                                     </tr>
                                 </thead>
                                 <tbody id="attendanceTableBody"></tbody>
@@ -332,141 +380,138 @@
                     </div>
                 </div>
 
-                <!-- ========================================================
-                     PART B: STUDENT STEP-BY-STEP ATTENDANCE WIZARD (Student Only)
-                     ======================================================== -->
+                <!-- STUDENT VIEW (Student Only: Closed Waiting Gate or 3-Step Wizard) -->
                 <div id="studentAttendanceContainer" class="student-only">
-
-                    <!-- Shown when Lecturer has NOT opened the attendance session yet -->
-                    <div id="studentClosedGateCard" class="panel-box centered-notice hidden">
-                        <div class="notice-badge">סבב הנוכחות סגור כרגע</div>
+                    <div id="studentClosedGateCard" class="card empty-gate hidden">
+                        <span class="tag tag-amber">סבב הנוכחות טרם נפתח</span>
                         <h2>ממתין לפתיחת רישום הנוכחות ע"י המרצה</h2>
                         <p>
-                            רישום הנוכחות נפתח בזמן אמת במהלך השיעור לאחר שהמרצה מעלה את תמונת הכיתה.
-                            הדף מתעדכן אוטומטית וייפתח מיד עם תחילת הסבב.
+                            רישום הנוכחות נפתח בזמן אמת במהלך ההרצאה לאחר העלאת תמונת הכיתה.
+                            המסך מתעדכן אוטומטית וייפתח מיד עם פתיחת הסבב.
                         </p>
-                        <div class="notice-meta">
-                            מחובר כעת: <strong id="closedStudentName">-</strong>
+                        <div class="empty-meta">
+                            משתמש מחובר: <strong id="closedStudentName">-</strong>
                         </div>
                     </div>
 
-                    <!-- Shown when Lecturer OPENS the attendance session: 3-Step Wizard -->
-                    <div id="studentWizardCard" class="panel-box wizard-shell hidden">
-                        <!-- Wizard Step Indicator Header -->
-                        <div class="wizard-stepper">
-                            <div id="wizStepIndicator1" class="wiz-step active" onclick="goToStudentStep(1)">
-                                <span class="wiz-num">1</span>
+                    <div id="studentWizardCard" class="card wizard-card hidden">
+                        <div class="stepper">
+                            <button type="button" id="wizStepIndicator1" class="step-node active" onclick="goToStudentStep(1)">
+                                <span class="step-index">1</span>
                                 <span>אימות פרטים ורשת</span>
-                            </div>
-                            <div class="wiz-line"></div>
-                            <div id="wizStepIndicator2" class="wiz-step" onclick="goToStudentStep(2)">
-                                <span class="wiz-num">2</span>
+                            </button>
+                            <div class="step-connector"></div>
+                            <button type="button" id="wizStepIndicator2" class="step-node" onclick="goToStudentStep(2)">
+                                <span class="step-index">2</span>
                                 <span>בחירת מיקום בתמונה</span>
-                            </div>
-                            <div class="wiz-line"></div>
-                            <div id="wizStepIndicator3" class="wiz-step" onclick="goToStudentStep(3)">
-                                <span class="wiz-num">3</span>
-                                <span>אישור סופי</span>
-                            </div>
+                            </button>
+                            <div class="step-connector"></div>
+                            <button type="button" id="wizStepIndicator3" class="step-node" onclick="goToStudentStep(3)">
+                                <span class="step-index">3</span>
+                                <span>אישור ושליחה</span>
+                            </button>
                         </div>
 
-                        <!-- STEP 1: Identity & Automatic Network Check -->
-                        <div id="studentStep1" class="wiz-pane">
-                            <h2>שלב 1: אימות פרטי סטודנט ורשת כיתתית</h2>
-                            <p class="box-sub">פרטיך זוהו מתוך החשבון המחובר ובדיקת הרשת בוצעה אוטומטית.</p>
-
-                            <div class="info-summary-table">
-                                <div class="info-row">
-                                    <span class="info-key">שם מלא:</span>
-                                    <strong id="wizStudentName" class="info-val">-</strong>
-                                </div>
-                                <div class="info-row">
-                                    <span class="info-key">כתובת דוא"ל:</span>
-                                    <span id="wizStudentEmail" class="info-val dir-ltr">-</span>
-                                </div>
-                                <div class="info-row">
-                                    <span class="info-key">קורס פעיל:</span>
-                                    <span id="wizCourseName" class="info-val">-</span>
-                                </div>
-                                <div class="info-row">
-                                    <span class="info-key">אימות רשת אוטומטי:</span>
-                                    <span id="wizNetworkStatus" class="status-tag open">רשת כיתתית מאומתת</span>
-                                </div>
+                        <!-- STEP 1 -->
+                        <div id="studentStep1" class="step-body">
+                            <div class="step-intro">
+                                <h2>אימות פרטי סטודנט וחיבור רשת</h2>
+                                <p>וודא שפרטי הזיהוי שלך תקינים לפני המעבר לבחירת המיקום בתמונת הכיתה.</p>
                             </div>
 
-                            <div class="wiz-footer">
+                            <dl class="kv-list">
+                                <div class="kv-row">
+                                    <dt>שם מלא</dt>
+                                    <dd id="wizStudentName">-</dd>
+                                </div>
+                                <div class="kv-row">
+                                    <dt>כתובת דוא"ל</dt>
+                                    <dd id="wizStudentEmail" class="dir-ltr">-</dd>
+                                </div>
+                                <div class="kv-row">
+                                    <dt>קורס</dt>
+                                    <dd id="wizCourseName">-</dd>
+                                </div>
+                                <div class="kv-row">
+                                    <dt>אימות רשת אוטומטי</dt>
+                                    <dd><span id="wizNetworkStatus" class="tag tag-green">רשת כיתתית מאומתת</span></dd>
+                                </div>
+                            </dl>
+
+                            <div class="step-actions">
                                 <span></span>
-                                <button class="btn-primary" onclick="goToStudentStep(2)">
-                                    המשך לבחירת מיקום בתמונת הכיתה ←
+                                <button class="btn btn-primary" onclick="goToStudentStep(2)">
+                                    המשך לבחירת מיקום בתמונה
                                 </button>
                             </div>
                         </div>
 
-                        <!-- STEP 2: Interactive Classroom Photo Selection + Clear Visual Target + Zoom Crop -->
-                        <div id="studentStep2" class="wiz-pane hidden">
-                            <div class="box-header">
+                        <!-- STEP 2 -->
+                        <div id="studentStep2" class="step-body hidden">
+                            <div class="card-head compact-head">
                                 <div>
-                                    <h2>שלב 2: לחץ על מיקומך בתמונת הכיתה</h2>
-                                    <p class="box-sub">לחץ על הנקודה שעל החולצה שלך. הנקודה שנבחרה תודגש בטבעת ברורה ובתמונת תקריב לאימות.</p>
+                                    <h2>בחירת המיקום שלך בתמונת הכיתה</h2>
+                                    <p class="card-sub">לחץ על הנקודה שעל דמותך בתמונה. הדמות שנבחרה תוצג בתקריב לאימות.</p>
                                 </div>
-                                <button class="btn-outline btn-sm" onclick="togglePhotoPins()">
+                                <button class="btn btn-secondary btn-sm" onclick="togglePhotoPins()">
                                     הצג/הסתר נקודות
                                 </button>
                             </div>
 
-                            <!-- Selected Person Verification Bar (With Live Zoomed-In Crop!) -->
-                            <div class="selection-verify-bar">
-                                <canvas id="selectedPersonZoomCanvas" width="76" height="76" class="zoom-avatar-canvas"></canvas>
-                                <div class="selection-verify-text">
-                                    <div class="verify-title">
-                                        המיקום שסימנת בתמונה: <strong id="step2SelectedSeatLabel">מושב #1 (שורה 1)</strong>
+                            <div class="crop-preview-strip">
+                                <canvas id="selectedPersonZoomCanvas" width="68" height="68" class="crop-canvas"></canvas>
+                                <div class="crop-meta">
+                                    <div class="crop-title">
+                                        מיקום מסומן: <strong id="step2SelectedSeatLabel">מושב #1</strong>
                                     </div>
-                                    <div class="verify-sub">
-                                        בתקריב משמאל מוצגת הדמות שעליה לחצת כדי שתוכל לוודא שסימנת את עצמך במדויק.
+                                    <div class="crop-sub">
+                                        תמונת התקריב מציגה את האזור שסימנת על מנת לאשר בחירה מדויקת.
                                     </div>
                                 </div>
                             </div>
 
-                            <div class="photo-stage">
+                            <div class="photo-viewport">
                                 <img id="studentPhotoImg" src="" alt="Classroom Photo" onclick="handlePhotoClick(event)" />
-                                <div id="studentPinsOverlay" class="pins-overlay"></div>
+                                <div id="studentPinsOverlay" class="pins-layer"></div>
                             </div>
 
-                            <div class="wiz-footer">
-                                <button class="btn-outline" onclick="goToStudentStep(1)">→ חזרה לשלב 1</button>
-                                <button class="btn-primary" onclick="goToStudentStep(3)">
-                                    זה אני — המשך לאישור סופי ←
+                            <div class="step-actions">
+                                <button class="btn btn-secondary" onclick="goToStudentStep(1)">חזרה לשלב 1</button>
+                                <button class="btn btn-primary" onclick="goToStudentStep(3)">
+                                    אשר בחירה והמשך לשלב 3
                                 </button>
                             </div>
                         </div>
 
-                        <!-- STEP 3: Final Confirmation & Submission -->
-                        <div id="studentStep3" class="wiz-pane hidden">
-                            <h2>שלב 3: אישור סופי ושליחת דיווח נוכחות</h2>
-                            <p class="box-sub">אנא בדוק את סיכום הבחירה שלך ואשר את הצהרת הנוכחות.</p>
+                        <!-- STEP 3 -->
+                        <div id="studentStep3" class="step-body hidden">
+                            <div class="step-intro">
+                                <h2>אישור סופי ושליחת דיווח</h2>
+                                <p>סקור את פרטי הדיווח ואשר את הצהרת הנוכחות בכיתה.</p>
+                            </div>
 
-                            <div class="final-confirm-box">
-                                <canvas id="step3ZoomCanvas" width="88" height="88" class="zoom-avatar-canvas lg"></canvas>
-                                <div class="final-confirm-details">
-                                    <div><strong>סטודנט:</strong> <span id="step3StudentName">-</span></div>
-                                    <div><strong>מיקום שנבחר בתמונה:</strong> <span id="step3SeatLabel">מושב #1</span></div>
-                                    <div><strong>סטטוס רשת:</strong> <span class="status-tag open">מאומת ברשת הכיתה</span></div>
+                            <div class="confirm-summary">
+                                <canvas id="step3ZoomCanvas" width="76" height="76" class="crop-canvas lg"></canvas>
+                                <div class="confirm-fields">
+                                    <div><span class="label-muted">סטודנט:</span> <strong id="step3StudentName">-</strong></div>
+                                    <div><span class="label-muted">מיקום בתמונה:</span> <strong id="step3SeatLabel">מושב #1</strong></div>
+                                    <div><span class="label-muted">אימות רשת:</span> <span class="tag tag-green">רשת כיתתית מאומתת</span></div>
                                 </div>
                             </div>
 
-                            <label class="checkbox-row">
+                            <label class="check-field">
                                 <input id="presentCheckbox" type="checkbox" checked />
-                                <span>אני מצהיר/ה כי אני נוכח/ת בשיעור וכי הדמות המסומנת בתמונה היא שלי.</span>
+                                <span>אני מאשר/ת כי אני נוכח/ת כעת בהרצאה וכי המיקום המסומן בתמונה שייך לי.</span>
                             </label>
 
-                            <div id="step3DoneNotice" class="done-banner hidden">
-                                ✓ דיווח הנוכחות שלך נקלט ואומת בהצלחה!
+                            <div id="step3DoneNotice" class="inline-alert success hidden">
+                                דיווח הנוכחות שלך נקלט ואומת בהצלחה במערכת.
                             </div>
 
-                            <div class="wiz-footer">
-                                <button class="btn-outline" onclick="goToStudentStep(2)">→ חזרה לשינוי מיקום בתמונה</button>
-                                <button id="submitCheckInBtn" class="btn-primary" onclick="submitStudentCheckIn()">
-                                    אישור ושליחת דיווח נוכחות
+                            <div class="step-actions">
+                                <button class="btn btn-secondary" onclick="goToStudentStep(2)">חזרה לשינוי מיקום</button>
+                                <button id="submitCheckInBtn" class="btn btn-primary" onclick="submitStudentCheckIn()">
+                                    שליחת דיווח נוכחות
                                 </button>
                             </div>
                         </div>
@@ -475,160 +520,177 @@
             </section>
 
             <!-- ============================================================
-                 TAB 2: CLASSROOM Q&A DISCUSSION FORUM
+                 TAB 2: CLASSROOM Q&A DISCUSSION BOARD
                  ============================================================ -->
-            <section id="tab-comments" class="tab-view">
-                <div class="forum-layout">
-                    <!-- Ask Question Box (Compact & Academic) -->
-                    <div class="panel-box">
-                        <h2>פרסום שאלה או הערה</h2>
-                        <p class="box-sub">השאלה תופיע בלוח הקורס. כל סטודנט רשאי לדרג שאלה אחת פעם אחת (ולבטל דירוג בלחיצה חוזרת).</p>
+            <section id="tab-comments" class="tab-pane">
+                <div class="split-2-col">
+                    <div class="card">
+                        <div class="card-head compact-head">
+                            <div>
+                                <h2>פתיחת שאלה או הצעה</h2>
+                                <p class="card-sub">שאלה חדשה מתחילה עם 0 דירוגים. ניתן לדרג ולבטל דירוג בכל עת.</p>
+                            </div>
+                        </div>
 
-                        <div class="form-field">
-                            <label for="commentCategory">נושא הפנייה</label>
-                            <select id="commentCategory" class="input-std">
-                                <option value="שאלה על החומר">שאלה על חומר ההרצאה</option>
+                        <div class="field">
+                            <label for="commentCategory">קטגוריה</label>
+                            <select id="commentCategory" class="input">
+                                <option value="שאלה על החומר">שאלה על חומר השיעור</option>
                                 <option value="הצעה לשיפור">הצעה לשיפור</option>
                                 <option value="שאלה טכנית / מטלה">שאלה טכנית / מטלה</option>
                             </select>
                         </div>
 
-                        <div class="form-field">
-                            <label for="commentText">תוכן השאלה</label>
-                            <textarea id="commentText" rows="3" placeholder="נסח את השאלה בצורה עניינית..." class="input-std"></textarea>
+                        <div class="field">
+                            <label for="commentText">תוכן הפנייה</label>
+                            <textarea id="commentText" rows="3" placeholder="נסח את השאלה או ההערה..." class="input"></textarea>
                         </div>
 
                         <div class="row-between">
-                            <label class="checkbox-inline">
+                            <label class="check-field inline">
                                 <input id="commentAnon" type="checkbox" />
-                                <span>פרסום אנונימי (ללא הצגת שמך)</span>
+                                <span>פרסום אנונימי</span>
                             </label>
-                            <button class="btn-primary btn-sm" onclick="submitComment()">פרסום שאלה</button>
+                            <button class="btn btn-primary btn-sm" onclick="submitComment()">פרסום</button>
                         </div>
                     </div>
 
-                    <!-- Discussion List -->
-                    <div class="panel-box">
-                        <div class="box-header">
+                    <div class="card">
+                        <div class="card-head">
                             <div>
-                                <h2>לוח שאלות ודיוני הכיתה</h2>
-                                <p class="box-sub">מוצג לפי סדר עדיפות ודירוג הסטודנטים</p>
+                                <h2>דיון ושאלות הכיתה</h2>
+                                <p class="card-sub">ממוין לפי שאלות מוצמדות ומספר דירוגים</p>
                             </div>
                             <div class="segmented-sm">
-                                <button class="seg-sm-btn active" data-filter="all" onclick="setCommentFilter('all')">הכל</button>
-                                <button class="seg-sm-btn" data-filter="open" onclick="setCommentFilter('open')">פתוחות</button>
-                                <button class="seg-sm-btn" data-filter="resolved" onclick="setCommentFilter('resolved')">נענו</button>
+                                <button class="seg-sm active" data-filter="all" onclick="setCommentFilter('all')">הכל</button>
+                                <button class="seg-sm" data-filter="open" onclick="setCommentFilter('open')">פתוחות</button>
+                                <button class="seg-sm" data-filter="resolved" onclick="setCommentFilter('resolved')">נענו</button>
                             </div>
                         </div>
 
-                        <div id="commentsListContainer" class="forum-list"></div>
+                        <div id="commentsListContainer" class="thread-list"></div>
                     </div>
                 </div>
             </section>
 
             <!-- ============================================================
-                 TAB 3: CLASSROOM POLL (WITH VOTE CANCELLATION / CHANGE)
+                 TAB 3: CLASSROOM POLLS
                  ============================================================ -->
-            <section id="tab-polls" class="tab-view">
-                <div class="narrow-container">
-                    <div class="panel-box">
-                        <div class="box-header">
+            <section id="tab-polls" class="tab-pane">
+                <div class="narrow-col">
+                    <div class="card">
+                        <div class="card-head">
                             <div>
                                 <h2>סקר הבנה כיתתי</h2>
-                                <p class="box-sub">ניתן לבחור תשובה, לשנות בחירה, או לבטל הצבעה בלחיצה חוזרת.</p>
+                                <p class="card-sub">בחר תשובה, החלף בחירה, או לחץ שוב על תשובתך לביטול ההצבעה.</p>
                             </div>
-                            <button id="cancelPollVoteBtn" class="btn-outline btn-sm hidden" onclick="cancelMyPollVote()">
+                            <button id="cancelPollVoteBtn" class="btn btn-secondary btn-sm hidden" onclick="cancelMyPollVote()">
                                 ביטול הצבעה
                             </button>
                         </div>
                         <div id="activePollContainer"></div>
                     </div>
 
-                    <!-- Lecturer Poll Creation (Lecturer Only) -->
-                    <div class="panel-box lecturer-only hidden" style="margin-top: 16px;">
-                        <h2>הפעלת סקר חדש (מרצה בלבד)</h2>
-                        <div class="btn-group" style="margin: 10px 0 14px;">
-                            <button class="btn-outline btn-sm" onclick="launchPresetPoll('comprehension')">תבנית: הבנת החומר</button>
-                            <button class="btn-outline btn-sm" onclick="launchPresetPoll('pace')">תבנית: קצב השיעור</button>
-                            <button class="btn-outline btn-sm" onclick="launchPresetPoll('design_choice')">תבנית: תבניות עיצוב</button>
+                    <div class="card lecturer-only hidden" style="margin-top: 16px;">
+                        <div class="card-head compact-head">
+                            <div>
+                                <h2>יצירת סקר חדש</h2>
+                                <p class="card-sub">זמין למרצה בלבד — מתפרסם מיידית באתר הסטודנטים.</p>
+                            </div>
                         </div>
-                        <div class="grid-2">
-                            <div class="form-field">
+
+                        <div class="btn-group" style="margin-bottom: 12px;">
+                            <button class="btn btn-secondary btn-sm" onclick="launchPresetPoll('comprehension')">תבנית: הבנת החומר</button>
+                            <button class="btn btn-secondary btn-sm" onclick="launchPresetPoll('pace')">תבנית: קצב ההרצאה</button>
+                            <button class="btn btn-secondary btn-sm" onclick="launchPresetPoll('design_choice')">תבנית: תבניות עיצוב</button>
+                        </div>
+
+                        <div class="field-grid-2">
+                            <div class="field">
                                 <label for="customPollQuestion">שאלת הסקר</label>
-                                <input id="customPollQuestion" type="text" placeholder="הקלד שאלה..." class="input-std" />
+                                <input id="customPollQuestion" type="text" placeholder="הזן שאלה..." class="input" />
                             </div>
-                            <div class="form-field">
+                            <div class="field">
                                 <label for="customPollOptions">אפשרויות (מופרדות בפסיק)</label>
-                                <input id="customPollOptions" type="text" value="ברור לחלוטין, אשמח לדוגמה נוספת, נדרש הסבר חוזר" class="input-std" />
+                                <input id="customPollOptions" type="text" value="ברור לחלוטין, אשמח לדוגמה נוספת, נדרש הסבר חוזר" class="input" />
                             </div>
                         </div>
-                        <button class="btn-primary btn-sm" onclick="launchCustomPoll()">פרסום סקר לכיתה</button>
+                        <button class="btn btn-primary btn-sm" onclick="launchCustomPoll()">פרסום סקר</button>
                     </div>
                 </div>
             </section>
 
             <!-- ============================================================
-                 TAB 4: LECTURE VIDEO / TRANSCRIPT SUMMARY
+                 TAB 4: LECTURE SUMMARIES
                  ============================================================ -->
-            <section id="tab-video" class="tab-view">
-                <div class="forum-layout">
-                    <div class="panel-box">
-                        <h2>הפקת סיכום הרצאה מתמלול (AI)</h2>
-                        <p class="box-sub">עיבוד תמלול הקלטת שיעור (Zoom / Meet) לסיכום אקדמי מובנה.</p>
-                        <div class="form-field">
-                            <label for="videoTitleInput">נושא ההרצאה</label>
-                            <input id="videoTitleInput" type="text" value="הרצאה 5 — עקרונות SOLID וארכיטקטורת מערכות" class="input-std" />
+            <section id="tab-video" class="tab-pane">
+                <div class="split-2-col">
+                    <div class="card">
+                        <div class="card-head compact-head">
+                            <div>
+                                <h2>הפקת סיכום הרצאה (AI)</h2>
+                                <p class="card-sub">עיבוד תמלול הקלטה (Zoom / Meet) למבנה לימודי מסודר.</p>
+                            </div>
                         </div>
-                        <div class="form-field">
-                            <label for="videoTranscriptInput">תמלול השיעור</label>
-                            <textarea id="videoTranscriptInput" rows="4" class="input-std" placeholder="הדבק תמלול או טען קובץ דוגמה..."></textarea>
+                        <div class="field">
+                            <label for="videoTitleInput">כותרת ההרצאה</label>
+                            <input id="videoTitleInput" type="text" value="הרצאה 5 — עקרונות SOLID וארכיטקטורת מערכות" class="input" />
+                        </div>
+                        <div class="field">
+                            <label for="videoTranscriptInput">תמלול ההקלטה</label>
+                            <textarea id="videoTranscriptInput" rows="4" class="input" placeholder="הדבק תמלול או טען תמלול לדוגמה..."></textarea>
                         </div>
                         <div class="btn-group">
-                            <button class="btn-outline btn-sm" onclick="loadSampleTranscript()">טעינת תמלול לדוגמה</button>
-                            <button class="btn-primary btn-sm" onclick="generateVideoSummary()">הפקת סיכום מובנה</button>
+                            <button class="btn btn-secondary btn-sm" onclick="loadSampleTranscript()">טעינת דוגמה</button>
+                            <button class="btn btn-primary btn-sm" onclick="generateVideoSummary()">הפקת סיכום</button>
                         </div>
                     </div>
 
-                    <div class="panel-box">
-                        <h2>סיכומי הרצאות בקורס</h2>
+                    <div class="card">
+                        <div class="card-head compact-head">
+                            <div>
+                                <h2>סיכומי הרצאות בקורס</h2>
+                                <p class="card-sub">זמין לצפייה בכיתה ומרחוק</p>
+                            </div>
+                        </div>
                         <div id="summariesContainer"></div>
                     </div>
                 </div>
             </section>
 
             <!-- ============================================================
-                 TAB 5: HOMEWORK DEEP REVIEW & COHORT COMPARISON
+                 TAB 5: HOMEWORK DEEP REVIEW & COMPARISON
                  ============================================================ -->
-            <section id="tab-homework" class="tab-view">
-                <div class="panel-box">
-                    <div class="box-header">
+            <section id="tab-homework" class="tab-pane">
+                <div class="card">
+                    <div class="card-head">
                         <div>
-                            <h2>בדיקת עומק למטלות והשוואה כיתתית (LLM Review)</h2>
-                            <p class="box-sub">הערכת ארכיטקטורת OOP, מסמכי SRS/SoW וכיסוי בדיקות למאגרי GitHub של סטודנטים.</p>
+                            <h2>סקירת עומק למטלות והשוואה כיתתית</h2>
+                            <p class="card-sub">הערכת ארכיטקטורת OOP, תיעוד SRS/SoW וכיסוי בדיקות למאגרי GitHub.</p>
                         </div>
-                        <span class="status-tag open">זמין גם בחיבור מהבית</span>
+                        <span class="tag tag-green">זמין גם בחיבור מהבית</span>
                     </div>
 
-                    <div class="inline-form-bar" style="margin-bottom: 14px;">
-                        <input id="hwStudentName" type="text" placeholder="שם הסטודנט / הצוות" class="input-std input-w-md" />
-                        <input id="hwRepoUrl" type="text" placeholder="https://github.com/username/repository" class="input-std dir-ltr" style="flex:1;" />
-                        <button class="btn-primary btn-sm" onclick="submitHomeworkReview()">ניתוח והשוואת מאגר</button>
+                    <div class="inline-bar">
+                        <input id="hwStudentName" type="text" placeholder="שם הסטודנט / הצוות" class="input input-sm w-220" />
+                        <input id="hwRepoUrl" type="text" placeholder="https://github.com/username/repository" class="input input-sm dir-ltr" style="flex:1;" />
+                        <button class="btn btn-primary btn-sm" onclick="submitHomeworkReview()">ניתוח והשוואה</button>
                     </div>
 
-                    <div id="homeworkInsightBanner" class="academic-note"></div>
+                    <div id="homeworkInsightBanner" class="callout-strip"></div>
 
-                    <div class="table-wrap">
-                        <table class="academic-table">
+                    <div class="table-shell">
+                        <table class="data-table">
                             <thead>
                                 <tr>
                                     <th>דירוג</th>
                                     <th>סטודנט / צוות</th>
                                     <th>מאגר GitHub</th>
-                                    <th>ארכיטקטורת OOP</th>
-                                    <th>תיעוד (SRS/SoW)</th>
+                                    <th>OOP</th>
+                                    <th>תיעוד</th>
                                     <th>בדיקות</th>
-                                    <th>ציון משוקלל</th>
-                                    <th>הערות סקירה</th>
+                                    <th>ציון סופי</th>
+                                    <th>ממצאים והמלצות</th>
                                 </tr>
                             </thead>
                             <tbody id="homeworkTableBody"></tbody>
