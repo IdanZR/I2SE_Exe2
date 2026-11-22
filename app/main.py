@@ -613,6 +613,15 @@ class HomeworkReviewHandler(BaseAPIHandler):
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
+class NoCacheStaticFileHandler(tornado.web.StaticFileHandler):
+    """Serve static frontend assets with no-cache headers so UI updates appear immediately."""
+
+    def set_extra_headers(self, path: str) -> None:
+        self.set_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        self.set_header("Pragma", "no-cache")
+        self.set_header("Expires", "0")
+
+
 def create_app(ctx: Optional[ApplicationContext] = None) -> tornado.web.Application:
     """Create and configure the Tornado web application instance."""
     app_ctx = ctx or ApplicationContext(initial_open=False)
@@ -637,7 +646,7 @@ def create_app(ctx: Optional[ApplicationContext] = None) -> tornado.web.Applicat
         (r"/api/homework/review", HomeworkReviewHandler, {"ctx": app_ctx}),
         (
             r"/(.*)",
-            tornado.web.StaticFileHandler,
+            NoCacheStaticFileHandler,
             {"path": str(STATIC_DIR), "default_filename": "index.html"},
         ),
     ])
