@@ -1682,3 +1682,152 @@ body {
     color: var(--muted);
     font-size: 13.5px;
 }
+
+/* =========================================================================
+   8. REFINED EXECUTIVE ANIMATIONS, SMOOTH TRANSITIONS & FLOATING POPS
+   ========================================================================= */
+
+@keyframes fadeSlideUp {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes popInScale {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes modalSpring {
+    from {
+        opacity: 0;
+        transform: scale(0.95) translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes toastPop {
+    from {
+        opacity: 0;
+        transform: translateY(14px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes voteBounce {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.16) translateY(-2px); }
+    100% { transform: scale(1); }
+}
+
+/* Smooth Tab & Wizard Step Transitions */
+.tab-pane.active {
+    animation: fadeSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.step-body:not(.hidden) {
+    animation: fadeSlideUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Composer & Reply Drawer Pop-In */
+.composer-card:not(.hidden) {
+    animation: popInScale 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.reply-drawer {
+    animation: fadeSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Discussion Card Smooth Hover Lift & Staggered Entry */
+.discussion-card {
+    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                border-color 180ms ease;
+}
+
+.discussion-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px -4px rgba(15, 23, 42, 0.07), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+}
+
+/* Tactile Vote Rail Micro-Interaction */
+.vote-rail {
+    transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+                background-color 160ms ease,
+                border-color 160ms ease,
+                color 160ms ease,
+                box-shadow 160ms ease;
+}
+
+.vote-rail:active {
+    transform: scale(0.93);
+}
+
+.vote-rail.voted {
+    box-shadow: 0 2px 8px rgba(29, 78, 216, 0.14);
+}
+
+.vote-rail.voted svg {
+    animation: voteBounce 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Tactile Buttons & Chips */
+.btn, .cat-chip, .seg-item, .seg-sm, .subtab, .nav-item {
+    transition: transform 120ms ease,
+                background-color 150ms ease,
+                border-color 150ms ease,
+                color 150ms ease,
+                box-shadow 150ms ease;
+}
+
+.btn:active, .cat-chip:active {
+    transform: scale(0.97);
+}
+
+/* Modern Floating Glassmorphic Toast Pop-up */
+.toast {
+    position: fixed;
+    bottom: 24px;
+    left: 24px;
+    z-index: 100;
+    margin-bottom: 0;
+    min-width: 260px;
+    max-width: 420px;
+    padding: 12px 18px;
+    border-radius: 10px;
+    box-shadow: 0 12px 30px -6px rgba(15, 23, 42, 0.18), 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+    backdrop-filter: blur(8px);
+    animation: toastPop 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Refined Modal Pop-In with Backdrop Blur */
+.modal-backdrop:not(.hidden) {
+    backdrop-filter: blur(4px);
+    animation: fadeSlideUp 160ms ease both;
+}
+
+.modal-backdrop:not(.hidden) .modal-dialog {
+    animation: modalSpring 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Login Card Entrance */
+.login-container {
+    animation: modalSpring 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
