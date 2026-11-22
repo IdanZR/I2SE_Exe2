@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=7" />
+    <link rel="stylesheet" href="/styles.css?v=8" />
 </head>
 <body>
     <!-- ====================================================================
@@ -372,6 +372,7 @@
                                         <th>סטטוס</th>
                                         <th>מושב</th>
                                         <th>כתובת IP</th>
+                                        <th>פעולות מרצה</th>
                                     </tr>
                                 </thead>
                                 <tbody id="attendanceTableBody"></tbody>
@@ -505,7 +506,10 @@
                             </label>
 
                             <div id="step3DoneNotice" class="inline-alert success hidden">
-                                דיווח הנוכחות שלך נקלט ואומת בהצלחה במערכת.
+                                <div class="row-between">
+                                    <span>דיווח הנוכחות שלך נקלט ואומת בהצלחה במערכת.</span>
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="cancelMyCheckIn()">ביטול דיווח נוכחות</button>
+                                </div>
                             </div>
 
                             <div class="step-actions">
@@ -670,9 +674,24 @@
                         <div class="field">
                             <label>אפשרויות תשובה</label>
                             <div id="pollOptionsBuilderList" class="poll-builder-opts">
-                                <input type="text" class="input input-sm poll-opt-input" value="ברור לחלוטין — ניתן להמשיך" placeholder="אפשרות 1" />
-                                <input type="text" class="input input-sm poll-opt-input" value="אשמח לדוגמה נוספת" placeholder="אפשרות 2" />
-                                <input type="text" class="input input-sm poll-opt-input" value="נדרש הסבר חוזר" placeholder="אפשרות 3" />
+                                <div class="poll-opt-row">
+                                    <input type="text" class="input input-sm poll-opt-input" value="ברור לחלוטין — ניתן להמשיך" placeholder="אפשרות 1" />
+                                    <button type="button" class="icon-close" onclick="removePollOptionField(this)" title="הסר אפשרות">
+                                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                    </button>
+                                </div>
+                                <div class="poll-opt-row">
+                                    <input type="text" class="input input-sm poll-opt-input" value="אשמח לדוגמה נוספת" placeholder="אפשרות 2" />
+                                    <button type="button" class="icon-close" onclick="removePollOptionField(this)" title="הסר אפשרות">
+                                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                    </button>
+                                </div>
+                                <div class="poll-opt-row">
+                                    <input type="text" class="input input-sm poll-opt-input" value="נדרש הסבר חוזר" placeholder="אפשרות 3" />
+                                    <button type="button" class="icon-close" onclick="removePollOptionField(this)" title="הסר אפשרות">
+                                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                    </button>
+                                </div>
                             </div>
                             <button type="button" class="link-btn" style="margin-top:6px;" onclick="addPollOptionField()">+ הוספת אפשרות תשובה</button>
                         </div>
@@ -698,86 +717,202 @@
             </section>
 
             <!-- ============================================================
-                 TAB 4: LECTURE SUMMARIES
+                 TAB 4: LECTURE SUMMARIES (EXECUTIVE LIBRARY + LECTURER CRUD)
                  ============================================================ -->
             <section id="tab-video" class="tab-pane">
-                <div class="split-2-col">
-                    <div class="card">
-                        <div class="card-head compact-head">
-                            <div>
-                                <h2>הפקת סיכום הרצאה (AI)</h2>
-                                <p class="card-sub">עיבוד תמלול הקלטה (Zoom / Meet) למבנה לימודי מסודר.</p>
+                <div class="forum-container">
+                    <div class="forum-header-bar">
+                        <div>
+                            <h2 class="forum-page-title">סיכומי הרצאות (ML / LLM)</h2>
+                            <div class="forum-stats-line">
+                                <span>סה"כ <strong id="summaryCountStat">0</strong> סיכומים זמינים בקורס</span>
+                                <span class="dot-sep"></span>
+                                <span>נגיש ללמידה בכיתה ומהבית</span>
                             </div>
                         </div>
+
+                        <button id="toggleSummaryGenBtn" class="btn btn-primary btn-sm lecturer-only hidden" onclick="toggleSummaryGenerator()">
+                            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            <span>הפקת סיכום הרצאה חדש</span>
+                        </button>
+                    </div>
+
+                    <!-- Collapsible Lecturer Summary Generator -->
+                    <div id="summaryGeneratorCard" class="composer-card lecturer-only hidden">
+                        <div class="composer-top">
+                            <span class="composer-title">הפקת סיכום מובנה מהקלטת שיעור (Zoom / Meet)</span>
+                            <button type="button" class="icon-close" onclick="toggleSummaryGenerator(false)" aria-label="סגור">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+
                         <div class="field">
                             <label for="videoTitleInput">כותרת ההרצאה</label>
                             <input id="videoTitleInput" type="text" value="הרצאה 5 — עקרונות SOLID וארכיטקטורת מערכות" class="input" />
                         </div>
+
                         <div class="field">
-                            <label for="videoTranscriptInput">תמלול ההקלטה</label>
-                            <textarea id="videoTranscriptInput" rows="4" class="input" placeholder="הדבק תמלול או טען תמלול לדוגמה..."></textarea>
+                            <div class="row-between" style="margin-bottom:4px;">
+                                <label for="videoTranscriptInput" style="margin-bottom:0;">תמלול ההקלטה (או העלאת קובץ תמלול)</label>
+                                <label class="link-btn" style="cursor:pointer;">
+                                    העלאת קובץ .txt / .vtt / .srt
+                                    <input type="file" accept=".txt,.vtt,.srt" hidden onchange="loadTranscriptFile(event)" />
+                                </label>
+                            </div>
+                            <textarea id="videoTranscriptInput" rows="4" class="input composer-textarea" placeholder="הדבק תמלול הקלטת זום או טען קובץ תמלול..."></textarea>
                         </div>
-                        <div class="btn-group">
-                            <button class="btn btn-secondary btn-sm" onclick="loadSampleTranscript()">טעינת דוגמה</button>
-                            <button class="btn btn-primary btn-sm" onclick="generateVideoSummary()">הפקת סיכום</button>
+
+                        <div class="composer-footer">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="loadSampleTranscript()">טעינת תמלול לדוגמה</button>
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-ghost btn-sm" onclick="toggleSummaryGenerator(false)">ביטול</button>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="generateVideoSummary()">הפקת סיכום AI</button>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="card">
-                        <div class="card-head compact-head">
-                            <div>
-                                <h2>סיכומי הרצאות בקורס</h2>
-                                <p class="card-sub">זמין לצפייה בכיתה ומרחוק</p>
-                            </div>
+                    <!-- Search Filter for Summaries -->
+                    <div class="forum-controls-bar">
+                        <div class="search-box">
+                            <svg class="ico search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input id="summarySearchInput" type="text" placeholder="חיפוש לפי כותרת שיעור, מושג מפתח או משימה..." class="search-input" oninput="setSummarySearch(this.value)" />
                         </div>
-                        <div id="summariesContainer"></div>
                     </div>
+
+                    <div id="summariesContainer" class="summary-library"></div>
                 </div>
             </section>
 
             <!-- ============================================================
-                 TAB 5: HOMEWORK DEEP REVIEW & COMPARISON
+                 TAB 5: HOMEWORK DEEP REVIEW & COHORT COMPARISON (EXECUTIVE)
                  ============================================================ -->
             <section id="tab-homework" class="tab-pane">
-                <div class="card">
-                    <div class="card-head">
+                <div class="hw-container">
+                    <div class="forum-header-bar">
                         <div>
-                            <h2>סקירת עומק למטלות והשוואה כיתתית</h2>
-                            <p class="card-sub">הערכת ארכיטקטורת OOP, תיעוד SRS/SoW וכיסוי בדיקות למאגרי GitHub.</p>
+                            <h2 class="forum-page-title">סקירת עומק למטלות והשוואה כיתתית (LLM Review)</h2>
+                            <div class="forum-stats-line">
+                                <span><strong id="hwStatCount">0</strong> מאגרים נותחו</span>
+                                <span class="dot-sep"></span>
+                                <span>ממוצע כיתתי: <strong id="hwStatAvg">0</strong>/100</span>
+                                <span class="dot-sep"></span>
+                                <span class="live-pill-inline">פתוח לגישה מהבית</span>
+                            </div>
                         </div>
-                        <span class="tag tag-green">זמין גם בחיבור מהבית</span>
+
+                        <div class="btn-group">
+                            <button class="btn btn-primary btn-sm" onclick="toggleHomeworkSubmitDrawer()">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                <span>בדיקת מאגר GitHub</span>
+                            </button>
+                            <label class="btn btn-secondary btn-sm lecturer-only hidden">
+                                טעינת רשימת מאגרים (CSV)
+                                <input type="file" accept=".csv,.txt" hidden onchange="uploadHomeworkBatchCSV(event)" />
+                            </label>
+                            <button class="btn btn-secondary btn-sm lecturer-only hidden" onclick="downloadHomeworkCSV()">
+                                ייצוא דו"ח (CSV)
+                            </button>
+                        </div>
                     </div>
 
-                    <div class="inline-bar">
-                        <input id="hwStudentName" type="text" placeholder="שם הסטודנט / הצוות" class="input input-sm w-220" />
-                        <input id="hwRepoUrl" type="text" placeholder="https://github.com/username/repository" class="input input-sm dir-ltr" style="flex:1;" />
-                        <button class="btn btn-primary btn-sm" onclick="submitHomeworkReview()">ניתוח והשוואה</button>
+                    <!-- Collapsible Repo Submission Card -->
+                    <div id="hwSubmitCard" class="composer-card hidden">
+                        <div class="composer-top">
+                            <span class="composer-title">הגשת מאגר GitHub לסקירת עומק והשוואה כיתתית</span>
+                            <button type="button" class="icon-close" onclick="toggleHomeworkSubmitDrawer(false)" aria-label="סגור">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                        <div class="field-grid-2">
+                            <div class="field">
+                                <label for="hwStudentName">שם הסטודנט / הצוות</label>
+                                <input id="hwStudentName" type="text" placeholder="שם מלא או שם צוות" class="input" />
+                            </div>
+                            <div class="field">
+                                <label for="hwRepoUrl">קישור למאגר GitHub</label>
+                                <input id="hwRepoUrl" type="text" placeholder="https://github.com/username/repository" class="input dir-ltr" />
+                            </div>
+                        </div>
+                        <div class="composer-footer">
+                            <button type="button" class="link-btn lecturer-only hidden" onclick="loadSampleHomeworkBatch()">טעינת קובץ דוגמת מאגרים כיתתי</button>
+                            <span class="card-sub student-only">ניתן להגיש, לנתח מחדש או להסיר את המאגר שלך בכל עת.</span>
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-ghost btn-sm" onclick="toggleHomeworkSubmitDrawer(false)">ביטול</button>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="submitHomeworkReview()">הרץ ניתוח עומק</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Cohort Averages Strip -->
+                    <div class="hw-kpi-strip">
+                        <div class="hw-kpi">
+                            <span class="hw-kpi-label">ממוצע כיתתי משוקלל</span>
+                            <strong id="hwAvgOverall" class="hw-kpi-val">0</strong>
+                        </div>
+                        <div class="hw-kpi">
+                            <span class="hw-kpi-label">ממוצע ארכיטקטורת OOP</span>
+                            <strong id="hwAvgOop" class="hw-kpi-val">0</strong>
+                        </div>
+                        <div class="hw-kpi">
+                            <span class="hw-kpi-label">ממוצע תיעוד (SRS/SoW)</span>
+                            <strong id="hwAvgDocs" class="hw-kpi-val">0</strong>
+                        </div>
+                        <div class="hw-kpi">
+                            <span class="hw-kpi-label">ממוצע כיסוי בדיקות</span>
+                            <strong id="hwAvgTests" class="hw-kpi-val">0</strong>
+                        </div>
                     </div>
 
                     <div id="homeworkInsightBanner" class="callout-strip"></div>
 
-                    <div class="table-shell">
-                        <table class="data-table">
-                            <thead>
-                                <tr>
-                                    <th>דירוג</th>
-                                    <th>סטודנט / צוות</th>
-                                    <th>מאגר GitHub</th>
-                                    <th>OOP</th>
-                                    <th>תיעוד</th>
-                                    <th>בדיקות</th>
-                                    <th>ציון סופי</th>
-                                    <th>ממצאים והמלצות</th>
-                                </tr>
-                            </thead>
-                            <tbody id="homeworkTableBody"></tbody>
-                        </table>
+                    <!-- Search Bar for Homework Table -->
+                    <div class="forum-controls-bar">
+                        <div class="search-box">
+                            <svg class="ico search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            <input id="hwSearchInput" type="text" placeholder="סינון לפי שם סטודנט, צוות או כתובת מאגר..." class="search-input" oninput="setHomeworkSearch(this.value)" />
+                        </div>
+                    </div>
+
+                    <div class="card" style="padding: 0; overflow: hidden;">
+                        <div class="table-shell" style="border: none; max-height: 460px;">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>דירוג</th>
+                                        <th>סטודנט / צוות</th>
+                                        <th>מאגר GitHub</th>
+                                        <th>OOP</th>
+                                        <th>תיעוד</th>
+                                        <th>בדיקות</th>
+                                        <th>ציון משוקלל</th>
+                                        <th>פעולות</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="homeworkTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Homework Deep Review Detail Modal -->
+                <div id="hwDetailModal" class="modal-backdrop hidden">
+                    <div class="modal-dialog" style="max-width: 620px;">
+                        <div class="modal-head">
+                            <h3 id="hwDetailTitle">פירוט סקירת עומק</h3>
+                            <button class="icon-close" onclick="closeHomeworkDetailModal()" aria-label="סגור">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                        <div id="hwDetailBody"></div>
+                        <div class="modal-foot">
+                            <button class="btn btn-primary btn-sm" onclick="closeHomeworkDetailModal()">סגור</button>
+                        </div>
                     </div>
                 </div>
             </section>
         </main>
     </div>
 
-    <script src="/app.js?v=7"></script>
+    <script src="/app.js?v=8"></script>
 </body>
 </html>

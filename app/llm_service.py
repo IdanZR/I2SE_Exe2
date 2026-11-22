@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import csv
 from datetime import datetime
 import hashlib
+import io
 import json
 import os
 import re
@@ -214,6 +216,36 @@ class LLMService:
     def list_summaries(self) -> List[Dict[str, Any]]:
         return [s.to_dict() for s in self._summaries]
 
+    def edit_summary(
+        self,
+        summary_id: str,
+        title: Optional[str] = None,
+        overview: Optional[str] = None,
+        key_concepts: Optional[List[str]] = None,
+        action_items: Optional[List[str]] = None,
+    ) -> LectureSummary:
+        """Allow lecturer to edit and refine an AI-generated lecture summary."""
+        for s in self._summaries:
+            if s.summary_id == summary_id:
+                if title is not None and title.strip():
+                    s.title = title.strip()
+                if overview is not None and overview.strip():
+                    s.overview = overview.strip()
+                if key_concepts is not None:
+                    s.key_concepts = [c.strip() for c in key_concepts if c and c.strip()]
+                if action_items is not None:
+                    s.action_items = [a.strip() for a in action_items if a and a.strip()]
+                return s
+        raise KeyError(f"Summary '{summary_id}' not found.")
+
+    def delete_summary(self, summary_id: str) -> bool:
+        """Delete a lecture summary by ID (Lecturer only)."""
+        before = len(self._summaries)
+        self._summaries = [s for s in self._summaries if s.summary_id != summary_id]
+        if len(self._summaries) == before:
+            raise KeyError(f"Summary '{summary_id}' not found.")
+        return True
+
     # ------------------------------------------------------------------
     # Feature 5: Deep LLM Homework Review & Cross-Student Comparison
     # ------------------------------------------------------------------
@@ -223,6 +255,7 @@ class LLMService:
         repo_url: str,
         student_name: str = "",
         metadata: Optional[Dict[str, Any]] = None,
+        submitted_by_email: str = "",
     ) -> RepoReviewResult:
         """
         Perform a deep architectural, documentation, and testing review of a homework repository.
@@ -291,11 +324,67 @@ class LLMService:
             improvements=improvements,
             summary=summary_text,
             architecture_notes=f"Classes analyzed: {classes_count} | Automated tests: {tests_count}",
+            submitted_by_email=(submitted_by_email or "").strip().lower(),
         )
         self._reviews[clean_url] = result
         return result
 
-    def compare_repositories(self, reviews: Optional[List[RepoReviewResult]] = None) -> Dict[str, Any]:
+    def delete_review(
+        self,
+        repo_url: str,
+        requester_email: str = "",
+        requester_role: str = "student",
+    ) -> bool:
+        """Delete a repository review (allowed for Lecturer or the student who submitted it)."""
+        clean_url = (repo_url or "").strip()
+        if clean_url not in self._reviews:
+            raise KeyError(f"Repository review '{clean_url}' not found.")
+        rec = self._reviews[clean_url]
+        clean_req = (requester_email or "").strip().lower()
+        is_owner = bool(clean_req and clean_req == (rec.submitted_by_email or "").strip().lower())
+        is_lecturer = (requester_role or "").strip().lower() == "lecturer"
+        if not (is_owner or is_lecturer):
+            raise PermissionError("אין הרשאה למחוק מאגר של סטודנט אחר.")
+        del self._reviews[clean_url]
+        return True
+
+    def batch_review_csv(self, csv_text: str, submitted_by_email: str = "") -> List[RepoReviewResult]:
+        """Batch-analyze a CSV list of student GitHub assignment repositories."""
+        cleaned = (csv_text or "").lstrip("\ufeff").strip()
+        if not cleaned:
+            raise ValueError("קובץ רשימת המאגרים ריק.")
+        reader = csv.reader(io.StringIO(cleaned))
+        rows = [[c.strip() for c in r] for r in reader if any(c.strip() for c in r)]
+        if not rows:
+            raise ValueError("לא נמצאו שורות תקינות בקובץ.")
+
+        results: List[RepoReviewResult] = []
+        for idx, row in enumerate(rows):
+            if idx == 0 and any("repo" in c.lower() or "url" in c.lower() or "student" in c.lower() for c in row):
+                continue
+            if len(row) >= 2 and ("http" in row[1] or "github.com" in row[1]):
+                name, url = row[0], row[1]
+            elif "http" in row[0] or "github.com" in row[0]:
+                name, url = "", row[0]
+            else:
+                continue
+            results.append(
+                self.review_repository(
+                    repo_url=url,
+                    student_name=name,
+                    submitted_by_email=submitted_by_email,
+                )
+            )
+        if not results:
+            raise ValueError("לא נמצאו קישורי GitHub תקינים בקובץ.")
+        return results
+
+    def compare_repositories(
+        self,
+        reviews: Optional[List[RepoReviewResult]] = None,
+        viewer_email: str = "",
+        viewer_role: str = "student",
+    ) -> Dict[str, Any]:
         """
         Compare multiple student homework repositories side-by-side and compute class benchmarks.
         """
@@ -319,8 +408,7 @@ class LLMService:
         insight = (
             f"השוואה כיתתית בין {n} הגשות: הציון הכיתתי הממוצע הוא {avg_overall}/100 "
             f"(OOP: {avg_oop}, תיעוד: {avg_docs}, בדיקות: {avg_tests}). "
-            f"ההגשה המובילה היא של '{top.student_name}' ({top.overall_score}/100) בזכות הפרדת שכבות מלאה, "
-            "אימות נוכחות היברידי (Hotspot + ספירת ראשים והצלבת תיבות) וכיסוי בדיקות מלא לכל מחלקות ה-UML."
+            f"ההגשה המובילה היא של '{top.student_name}' ({top.overall_score}/100)."
         )
 
         return {
@@ -331,9 +419,42 @@ class LLMService:
                 "docs": avg_docs,
                 "tests": avg_tests,
             },
-            "ranked_reviews": [r.to_dict() for r in ranked],
+            "ranked_reviews": [
+                r.to_dict(viewer_email=viewer_email, viewer_role=viewer_role) for r in ranked
+            ],
             "comparison_insights": insight,
         }
+
+    def export_comparison_csv(self) -> str:
+        """Export the ranked homework review cohort table as an Excel-compatible UTF-8 BOM CSV."""
+        comp = self.compare_repositories()
+        output = io.StringIO()
+        output.write("\ufeff")
+        writer = csv.writer(output)
+        writer.writerow([
+            "Rank",
+            "Student / Team",
+            "GitHub Repo URL",
+            "OOP Score",
+            "Docs Score",
+            "Tests Score",
+            "Overall Score",
+            "Strengths",
+            "Improvements",
+        ])
+        for idx, r in enumerate(comp["ranked_reviews"], start=1):
+            writer.writerow([
+                idx,
+                r["student_name"],
+                r["repo_url"],
+                r["oop_score"],
+                r["docs_score"],
+                r["tests_score"],
+                r["overall_score"],
+                " | ".join(r["strengths"]),
+                " | ".join(r["improvements"]),
+            ])
+        return output.getvalue()
 
     def _inspect_github_or_deterministic_metadata(self, repo_url: str) -> Dict[str, Any]:
         """Attempt lightweight GitHub metadata lookup with deterministic fallback for offline/demo reliability."""

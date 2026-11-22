@@ -2108,3 +2108,238 @@ body {
     gap: 12px;
     font-size: 13px;
 }
+
+/* =========================================================================
+   10. FULL CRUD CONTROLS, LECTURE LIBRARY (TAB 4) & HOMEWORK COHORT (TAB 5)
+   ========================================================================= */
+
+.poll-opt-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.poll-choice-card.is-locked {
+    cursor: default;
+    opacity: 0.92;
+}
+
+.poll-choice-card.is-locked:hover {
+    transform: none;
+    box-shadow: none;
+    border-color: var(--border);
+}
+
+.action-link.danger {
+    color: var(--red-ink);
+}
+
+.action-link.danger:hover {
+    color: #991b1b;
+    text-decoration: underline;
+}
+
+.table-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.btn-table {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--ink-secondary);
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+
+.btn-table:hover {
+    background: var(--surface-subtle);
+    color: var(--ink);
+}
+
+.btn-table.danger {
+    color: var(--red-ink);
+    border-color: var(--red-border);
+}
+
+.btn-table.danger:hover {
+    background: var(--red-bg);
+}
+
+/* Tab 4: Executive Lecture Summary Cards */
+.summary-library {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.summary-exec-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 18px 20px;
+    box-shadow: var(--shadow-xs);
+    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease;
+}
+
+.summary-exec-card:hover {
+    transform: translateY(-1.5px);
+    box-shadow: 0 6px 18px -4px rgba(15, 23, 42, 0.06);
+}
+
+.summary-exec-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.summary-exec-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink);
+}
+
+.summary-overview {
+    font-size: 13.5px;
+    color: var(--ink-secondary);
+    line-height: 1.65;
+    margin-bottom: 14px;
+}
+
+.summary-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+}
+
+@media (max-width: 820px) {
+    .summary-grid-3 { grid-template-columns: 1fr; }
+}
+
+.summary-col {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+}
+
+.summary-col-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--brand-dark);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+}
+
+.summary-col ul {
+    margin-right: 16px;
+    font-size: 12.5px;
+    color: var(--ink-secondary);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+/* Tab 5: Homework Cohort Comparison */
+.hw-container {
+    max-width: 1120px;
+    margin: 0 auto;
+}
+
+.hw-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+@media (max-width: 760px) {
+    .hw-kpi-strip { grid-template-columns: repeat(2, 1fr); }
+}
+
+.hw-kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 12px 16px;
+    box-shadow: var(--shadow-xs);
+}
+
+.hw-kpi-label {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.hw-kpi-val {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--ink);
+}
+
+.score-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+}
+
+.score-bar-mini {
+    width: 44px;
+    height: 5px;
+    background: var(--surface-subtle);
+    border-radius: 99px;
+    overflow: hidden;
+}
+
+.score-bar-mini-fill {
+    height: 100%;
+    background: var(--brand-accent);
+}
+
+.hw-detail-scores {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.hw-detail-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    text-align: center;
+}
+
+.hw-detail-box span {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.hw-detail-box strong {
+    font-size: 16px;
+    color: var(--ink);
+}
+
+.edit-box-inline {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    animation: fadeSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}

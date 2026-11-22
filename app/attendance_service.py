@@ -142,6 +142,55 @@ class AttendanceService:
         self.check_ins[clean_name] = record
         return record
 
+    def revoke_check_in(self, student_name: str) -> bool:
+        """Lecturer revokes/removes a student's attendance check-in (e.g., to resolve a collision)."""
+        clean_name = (student_name or "").strip()
+        return self.check_ins.pop(clean_name, None) is not None
+
+    def cancel_self_check_in(self, student_name: str, student_email: str = "") -> bool:
+        """Student cancels their own attendance check-in while the session is still open."""
+        if not self.is_open:
+            raise ValueError("לא ניתן לבטל דיווח לאחר שהמרצה סגר את סבב הנוכחות.")
+        clean_name = (student_name or "").strip()
+        existing = self.check_ins.get(clean_name)
+        if not existing:
+            return False
+        if (
+            existing.student_email
+            and student_email
+            and existing.student_email.strip().lower() != student_email.strip().lower()
+        ):
+            raise PermissionError("אין הרשאה לבטל דיווח נוכחות של סטודנט אחר.")
+        del self.check_ins[clean_name]
+        return True
+
+    def manual_mark_present(
+        self, student_name: str, claimed_box_id: Optional[int] = None
+    ) -> AttendanceCheckIn:
+        """Lecturer manually marks a student as present (e.g., when student's phone battery died)."""
+        clean_name = (student_name or "").strip()
+        if not clean_name:
+            raise ValueError("שם סטודנט נדרש לסימון ידני.")
+        roster_map = {s.name: s for s in self.roster_service.get_roster()}
+        student_rec = roster_map.get(clean_name) or self.roster_service.add_student(name=clean_name)
+        record = AttendanceCheckIn(
+            student_name=clean_name,
+            student_id=student_rec.student_id,
+            timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            client_ip="Manual (Lecturer)",
+            network_verified=True,
+            claimed_box_id=int(claimed_box_id) if claimed_box_id else None,
+            student_email=student_rec.email,
+        )
+        self.check_ins[clean_name] = record
+        return record
+
+    def remove_student_and_checkin(self, student_name: str) -> bool:
+        """Remove a student from the active dynamic roster and clear any associated check-in."""
+        clean_name = (student_name or "").strip()
+        self.check_ins.pop(clean_name, None)
+        return self.roster_service.remove_student(clean_name)
+
     def cross_validate(self) -> ValidationReport:
         """
         Cross-validate self-reported check-ins against the AI photo headcount

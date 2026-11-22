@@ -1,4 +1,4 @@
-// I2SE Ex2 — Ariel University Academic Teaching Portal Client Logic
+// I2SE Ex2 — Ariel University Academic Teaching Portal (Full Domain Logic & RBAC Client)
 
 let currentUser = null;
 let currentAppState = null;
@@ -6,13 +6,17 @@ let loginMode = "student";
 let pinsVisible = true;
 let selectedPinId = 1;
 let currentWizardStep = 1;
-let lecturerSubView = "photo"; // "photo" | "roster"
+let lecturerSubView = "photo";
 let commentFilter = "all";
 let commentCategoryFilter = "all";
 let commentSearchQuery = "";
-let commentSortMode = "top"; // "top" | "newest"
+let commentSortMode = "top";
 let selectedComposerCategory = "שאלה על החומר";
 let openReplyCommentId = null;
+let editingCommentId = null;
+let editingSummaryId = null;
+let summarySearchQuery = "";
+let homeworkSearchQuery = "";
 let qrHostOverride = "";
 let pollTimer = null;
 
@@ -29,6 +33,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 });
 
+function authHeaders(extra = {}) {
+    return {
+        "Content-Type": "application/json",
+        "X-User-Email": currentUser ? currentUser.email : "",
+        "X-User-Role": currentUser ? currentUser.role : "student",
+        ...extra,
+    };
+}
+
 function showToast(message, type = "success") {
     const box = document.getElementById("toastBox");
     if (!box) return;
@@ -36,11 +49,11 @@ function showToast(message, type = "success") {
     box.className = `toast ${type}`;
     setTimeout(() => {
         box.className = "toast hidden";
-    }, 4500);
+    }, 4200);
 }
 
 // =====================================================================
-// 1. LOGIN SCREEN
+// 1. LOGIN & SESSION MANAGEMENT
 // =====================================================================
 
 function setLoginMode(mode) {
@@ -130,7 +143,7 @@ function enterPortal() {
     refreshState();
 
     if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(refreshState, 3500);
+    pollTimer = setInterval(refreshState, 4000);
 }
 
 function handleLogout() {
@@ -178,11 +191,17 @@ function switchLecturerSubView(view) {
 
 async function refreshState() {
     if (!currentUser) return;
+    // Skip re-rendering DOM while an inline edit box is actively open to preserve typing focus
+    if (editingCommentId || editingSummaryId || openReplyCommentId) return;
+
     try {
-        const q = new URLSearchParams({ viewer_email: currentUser.email });
+        const q = new URLSearchParams({
+            viewer_email: currentUser.email,
+            viewer_role: currentUser.role,
+        });
         if (qrHostOverride) q.set("qr_host", qrHostOverride);
         const res = await fetch(`/api/state?${q.toString()}`, {
-            headers: { "X-User-Email": currentUser.email },
+            headers: authHeaders(),
         });
         const data = await res.json();
         currentAppState = data;
@@ -231,7 +250,7 @@ function renderAll() {
 }
 
 // =====================================================================
-// 3. FEATURE 1: STUDENT 3-STEP WIZARD, ZOOM PREVIEW & LECTURER VIEW
+// 3. MODULE 1: ATTENDANCE & DYNAMIC ROSTER (FULL LECTURER & STUDENT CRUD)
 // =====================================================================
 
 function goToStudentStep(step) {
@@ -255,9 +274,32 @@ function renderAttendance(att) {
     document.getElementById("navCourseSubtitle").textContent = att.course_name;
     document.getElementById("wizCourseName").textContent = att.course_name;
 
+    const checkedInMap = {};
+    const boxClaims = {};
+    att.check_ins.forEach((c) => {
+        checkedInMap[c.student_name] = c;
+        if (c.claimed_box_id) {
+            if (!boxClaims[c.claimed_box_id]) boxClaims[c.claimed_box_id] = [];
+            boxClaims[c.claimed_box_id].push(c.student_name);
+        }
+    });
+
+    const myCheckIn = checkedInMap[currentUser.full_name];
+
     if (!isLecturer) {
-        document.getElementById("studentClosedGateCard").classList.toggle("hidden", isOpen);
-        document.getElementById("studentWizardCard").classList.toggle("hidden", !isOpen);
+        const closedCard = document.getElementById("studentClosedGateCard");
+        const wizardCard = document.getElementById("studentWizardCard");
+        closedCard.classList.toggle("hidden", isOpen);
+        wizardCard.classList.toggle("hidden", !isOpen);
+        if (!isOpen && myCheckIn) {
+            closedCard.querySelector("h2").textContent = "סבב הנוכחות נסגר — נוכחותך מאושרת";
+            closedCard.querySelector("p").textContent =
+                `דיווח הנוכחות שלך נקלט ואומת במושב #${myCheckIn.claimed_box_id || "-"} (${myCheckIn.timestamp}).`;
+        } else if (!isOpen) {
+            closedCard.querySelector("h2").textContent = 'ממתין לפתיחת רישום הנוכחות ע"י המרצה';
+            closedCard.querySelector("p").textContent =
+                "רישום הנוכחות נפתח בזמן אמת במהלך ההרצאה לאחר העלאת תמונת הכיתה. הדף מתעדכן אוטומטית.";
+        }
     }
 
     const kpiState = document.getElementById("kpiSessionState");
@@ -299,30 +341,22 @@ function renderAttendance(att) {
         }
     }
 
-    const checkedInMap = {};
-    const boxClaims = {};
-    att.check_ins.forEach((c) => {
-        checkedInMap[c.student_name] = c;
-        if (c.claimed_box_id) {
-            if (!boxClaims[c.claimed_box_id]) boxClaims[c.claimed_box_id] = [];
-            boxClaims[c.claimed_box_id].push(c.student_name);
-        }
-    });
-
-    const myCheckIn = checkedInMap[currentUser.full_name];
     document.getElementById("step3DoneNotice").classList.toggle("hidden", !myCheckIn);
 
     renderPhotoOverlays(att.detected_boxes || [], boxClaims);
     updateSelectedBoxUI();
 
+    // Lecturer Roster Table with Full Action Controls (Revoke / Manual Mark / Remove Student)
     const tbody = document.getElementById("attendanceTableBody");
     tbody.innerHTML = "";
     att.roster.forEach((st) => {
         const chk = checkedInMap[st.name];
+        const safeName = st.name.replace(/'/g, "\\'");
         const tr = document.createElement("tr");
         let statusHtml = `<span class="tag tag-amber">טרם דיווח</span>`;
         let boxText = "-";
         let ipText = "-";
+        let actionBtns = "";
 
         if (chk) {
             const owners = chk.claimed_box_id ? boxClaims[chk.claimed_box_id] || [] : [];
@@ -333,6 +367,15 @@ function renderAttendance(att) {
             }
             boxText = chk.claimed_box_id ? `#${chk.claimed_box_id}` : "-";
             ipText = `<code>${chk.client_ip}</code>`;
+            actionBtns = `
+                <button type="button" class="btn-table danger" onclick="revokeStudentCheckIn('${safeName}')">ביטול דיווח</button>
+                <button type="button" class="btn-table" onclick="removeRosterStudent('${safeName}')">הסר</button>
+            `;
+        } else {
+            actionBtns = `
+                <button type="button" class="btn-table" onclick="manualMarkStudent('${safeName}')">סימון ידני</button>
+                <button type="button" class="btn-table danger" onclick="removeRosterStudent('${safeName}')">הסר</button>
+            `;
         }
 
         tr.innerHTML = `
@@ -343,6 +386,7 @@ function renderAttendance(att) {
             <td>${statusHtml}</td>
             <td>${boxText}</td>
             <td class="dir-ltr">${ipText}</td>
+            <td><div class="table-actions">${actionBtns}</div></td>
         `;
         tbody.appendChild(tr);
     });
@@ -396,9 +440,7 @@ function renderPhotoOverlays(boxes, boxClaims) {
                 tooltip = `בחירה נוכחית: מושב #${b.box_id} (${b.row_label || "כיתה"})`;
             }
 
-            const clickAttr = interactive
-                ? `onclick="selectPinFromPhoto(event, ${b.box_id})"`
-                : "";
+            const clickAttr = interactive ? `onclick="selectPinFromPhoto(event, ${b.box_id})"` : "";
 
             html += `
                 <button type="button" class="social-pin ${stateClass}"
@@ -470,13 +512,10 @@ function handlePhotoClick(event) {
 
     const img = event.currentTarget;
     const rect = img.getBoundingClientRect();
-    const clickX = event.clientX - rect.left;
-    const clickY = event.clientY - rect.top;
-
     const scaleX = (img.naturalWidth || 2000) / rect.width;
     const scaleY = (img.naturalHeight || 1500) / rect.height;
-    const realX = clickX * scaleX;
-    const realY = clickY * scaleY;
+    const realX = (event.clientX - rect.left) * scaleX;
+    const realY = (event.clientY - rect.top) * scaleY;
 
     let closest = null;
     let minDist = Infinity;
@@ -489,26 +528,20 @@ function handlePhotoClick(event) {
             closest = b;
         }
     }
-    if (closest) {
-        selectPinFromPhoto(event, closest.box_id);
-    }
+    if (closest) selectPinFromPhoto(event, closest.box_id);
 }
 
 async function toggleAttendanceOpenState() {
     const res = await fetch("/api/attendance/toggle", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({}),
     });
     const data = await res.json();
     if (data.ok) {
         currentAppState.attendance = data.attendance;
         renderAttendance(data.attendance);
-        showToast(
-            data.is_open
-                ? "רישום הנוכחות נפתח לסטודנטים בכיתה."
-                : "רישום הנוכחות נסגר."
-        );
+        showToast(data.is_open ? "רישום הנוכחות נפתח לסטודנטים בכיתה." : "רישום הנוכחות נסגר.");
     }
 }
 
@@ -521,10 +554,7 @@ async function submitStudentCheckIn() {
 
     const res = await fetch("/api/attendance/checkin", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser ? currentUser.email : "",
-        },
+        headers: authHeaders(),
         body: JSON.stringify({
             student_name: currentUser.full_name,
             student_email: currentUser.email,
@@ -545,10 +575,79 @@ async function submitStudentCheckIn() {
     }
 }
 
+async function cancelMyCheckIn() {
+    if (!currentUser) return;
+    const res = await fetch("/api/attendance/cancel_self", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({
+            student_name: currentUser.full_name,
+            student_email: currentUser.email,
+        }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.attendance = data.attendance;
+        renderAttendance(data.attendance);
+        showToast("דיווח הנוכחות שלך בוטל. ניתן לבחור מיקום חדש בכל עת.");
+    } else {
+        showToast(data.error || "שגיאה בביטול הדיווח", "error");
+    }
+}
+
+async function revokeStudentCheckIn(studentName) {
+    const res = await fetch("/api/attendance/revoke", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ student_name: studentName }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.attendance = data.attendance;
+        renderAttendance(data.attendance);
+        showToast(`דיווח הנוכחות של ${studentName} בוטל בהצלחה.`);
+    } else {
+        showToast(data.error || "שגיאה בביטול הדיווח", "error");
+    }
+}
+
+async function manualMarkStudent(studentName) {
+    const res = await fetch("/api/attendance/manual_mark", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ student_name: studentName }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.attendance = data.attendance;
+        renderAttendance(data.attendance);
+        showToast(`${studentName} סומן/ה כנוכח/ת באישור מרצה.`);
+    } else {
+        showToast(data.error || "שגיאה בסימון ידני", "error");
+    }
+}
+
+async function removeRosterStudent(studentName) {
+    if (!confirm(`להסיר את "${studentName}" מרשימת הסטודנטים של הקורס?`)) return;
+    const res = await fetch("/api/roster/remove", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ student_name: studentName }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.attendance = data.attendance;
+        renderAttendance(data.attendance);
+        showToast(`${studentName} הוסר/ה מרשימת הקורס.`);
+    } else {
+        showToast(data.error || "שגיאה בהסרת סטודנט", "error");
+    }
+}
+
 async function simulateScenario(scenario) {
     const res = await fetch("/api/attendance/simulate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({ scenario }),
     });
     const data = await res.json();
@@ -567,7 +666,7 @@ async function simulateScenario(scenario) {
 async function startNewSession() {
     const res = await fetch("/api/attendance/start", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({}),
     });
     const data = await res.json();
@@ -585,7 +684,7 @@ function downloadAttendanceCSV() {
 async function loadPresetRoster(preset) {
     const res = await fetch("/api/roster/upload", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({ preset }),
     });
     const data = await res.json();
@@ -603,11 +702,8 @@ function uploadCustomRosterCSV(event) {
     reader.onload = async (e) => {
         const res = await fetch("/api/roster/upload", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                course_name: `קורס (${file.name})`,
-                csv_text: e.target.result,
-            }),
+            headers: authHeaders(),
+            body: JSON.stringify({ course_name: `קורס (${file.name})`, csv_text: e.target.result }),
         });
         const data = await res.json();
         if (data.ok) {
@@ -628,11 +724,8 @@ async function addDynamicStudent() {
     if (!name) return;
     const res = await fetch("/api/roster/add", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            name,
-            group: groupInput.value.trim() || "Main",
-        }),
+        headers: authHeaders(),
+        body: JSON.stringify({ name, group: groupInput.value.trim() || "Main" }),
     });
     const data = await res.json();
     if (data.ok) {
@@ -649,10 +742,7 @@ async function uploadClassroomPhoto(event) {
     if (!file) return;
     const formData = new FormData();
     formData.append("photo", file);
-    const res = await fetch("/api/attendance/photo", {
-        method: "POST",
-        body: formData,
-    });
+    const res = await fetch("/api/attendance/photo", { method: "POST", body: formData });
     const data = await res.json();
     if (data.ok) {
         currentAppState.attendance = data.attendance;
@@ -664,7 +754,7 @@ async function uploadClassroomPhoto(event) {
 }
 
 // =====================================================================
-// 4. FEATURE 2: EXECUTIVE CLASSROOM DISCUSSION FORUM (TAB 2)
+// 4. MODULE 2: CLASSROOM DISCUSSION FORUM (FULL CRUD + RBAC)
 // =====================================================================
 
 function toggleQuestionComposer(forceState) {
@@ -672,16 +762,12 @@ function toggleQuestionComposer(forceState) {
     if (!card) return;
     const shouldOpen = typeof forceState === "boolean" ? forceState : card.classList.contains("hidden");
     card.classList.toggle("hidden", !shouldOpen);
-    if (shouldOpen) {
-        document.getElementById("commentText").focus();
-    }
+    if (shouldOpen) document.getElementById("commentText").focus();
 }
 
 function selectComposerCategory(btnEl) {
     selectedComposerCategory = btnEl.getAttribute("data-cat") || "שאלה על החומר";
-    document.querySelectorAll(".cat-chip").forEach((c) => {
-        c.classList.toggle("active", c === btnEl);
-    });
+    document.querySelectorAll(".cat-chip").forEach((c) => c.classList.toggle("active", c === btnEl));
 }
 
 function setCommentFilter(filter) {
@@ -708,10 +794,21 @@ function setCommentSort(mode) {
 }
 
 function toggleReplyBox(commentId) {
+    editingCommentId = null;
     openReplyCommentId = openReplyCommentId === commentId ? null : commentId;
     if (currentAppState) renderComments(currentAppState.comments);
     if (openReplyCommentId) {
         const inp = document.getElementById(`replyInput_${commentId}`);
+        if (inp) inp.focus();
+    }
+}
+
+function toggleEditComment(commentId) {
+    openReplyCommentId = null;
+    editingCommentId = editingCommentId === commentId ? null : commentId;
+    if (currentAppState) renderComments(currentAppState.comments);
+    if (editingCommentId) {
+        const inp = document.getElementById(`editCommentInput_${commentId}`);
         if (inp) inp.focus();
     }
 }
@@ -727,14 +824,13 @@ function getAuthorInitials(name, isAnon) {
         return `<svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
     }
     const parts = (name || "ס").trim().split(/\s+/);
-    return parts.length >= 2 ? (parts[0][0] + parts[1][0]) : parts[0].slice(0, 2);
+    return parts.length >= 2 ? parts[0][0] + parts[1][0] : parts[0].slice(0, 2);
 }
 
 function renderComments(comments) {
     const container = document.getElementById("commentsListContainer");
     const list = comments || [];
 
-    // Update live forum summary counters
     const totalCount = list.length;
     const resolvedCount = list.filter((c) => c.resolved).length;
     const openCount = totalCount - resolvedCount;
@@ -752,7 +848,6 @@ function renderComments(comments) {
 
     const isLecturer = currentUser && currentUser.role === "lecturer";
 
-    // Filter by status, category, and search query
     let filtered = list.filter((c) => {
         if (commentFilter === "open" && c.resolved) return false;
         if (commentFilter === "resolved" && !c.resolved) return false;
@@ -766,7 +861,6 @@ function renderComments(comments) {
         return true;
     });
 
-    // Sort: Pinned always first, then either Top Upvotes or Newest
     filtered = [...filtered].sort((a, b) => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
         if (commentSortMode === "newest") {
@@ -787,40 +881,62 @@ function renderComments(comments) {
             const catClass = getCategoryClass(c.category);
             const avatarInner = getAuthorInitials(c.author, c.is_anonymous);
             const showReplyInput = isLecturer && openReplyCommentId === c.comment_id;
+            const showEditInput = c.can_edit && editingCommentId === c.comment_id;
+
+            const actionLinks = [];
+            if (isLecturer) {
+                actionLinks.push(`
+                    <button type="button" class="action-link" onclick="toggleReplyBox('${c.comment_id}')">
+                        ${c.lecturer_reply ? "עריכת תשובת מרצה" : "הוספת תשובת מרצה"}
+                    </button>
+                `);
+                if (c.lecturer_reply) {
+                    actionLinks.push(`<button type="button" class="action-link danger" onclick="clearLecturerReply('${c.comment_id}')">מחיקת תשובה</button>`);
+                }
+                actionLinks.push(`<button type="button" class="action-link" onclick="pinComment('${c.comment_id}')">${c.pinned ? "ביטול הצמדה" : "הצמד"}</button>`);
+                actionLinks.push(`<button type="button" class="action-link" onclick="resolveComment('${c.comment_id}')">${c.resolved ? "סמן כפתוחה" : "סמן כנענתה"}</button>`);
+            }
+            if (c.can_edit) {
+                actionLinks.push(`<button type="button" class="action-link" onclick="toggleEditComment('${c.comment_id}')">עריכת שאלה</button>`);
+            }
+            if (c.can_delete) {
+                actionLinks.push(`<button type="button" class="action-link danger" onclick="deleteComment('${c.comment_id}')">מחיקה</button>`);
+            }
 
             return `
             <article class="discussion-card ${c.pinned ? "is-pinned" : ""} ${c.resolved ? "is-resolved" : ""}">
-                <!-- Vertical Upvote Rail -->
                 <button type="button" class="vote-rail ${votedClass}" onclick="toggleCommentLike('${c.comment_id}')" title="${c.liked_by_me ? "לחץ לביטול הדירוג" : "דרג שאלה זו"}">
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="18 15 12 9 6 15"/></svg>
                     <span class="vote-count">${c.upvotes}</span>
                     <span class="vote-caption">${c.liked_by_me ? "מדורג" : "דירוג"}</span>
                 </button>
 
-                <!-- Main Thread Column -->
                 <div class="discussion-main">
                     <div class="discussion-meta">
                         <div class="author-cluster">
                             <span class="author-avatar ${c.is_anonymous ? "anon" : ""}">${avatarInner}</span>
                             <span class="author-name">${c.author}</span>
                             <span class="dot-sep"></span>
-                            <span class="post-time">${c.created_at}</span>
+                            <span class="post-time">${c.created_at}${c.edited ? " · נערך" : ""}</span>
                         </div>
                         <div class="badge-cluster">
-                            ${
-                                c.pinned
-                                    ? `<span class="pin-tag">
-                                        <svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>
-                                        מוצמד
-                                       </span>`
-                                    : ""
-                            }
+                            ${c.pinned ? `<span class="pin-tag">מוצמד</span>` : ""}
                             <span class="cat-badge ${catClass}">${c.category || "שאלה על החומר"}</span>
                             ${c.resolved ? `<span class="tag tag-green">נענה</span>` : ""}
                         </div>
                     </div>
 
-                    <div class="discussion-text">${c.text}</div>
+                    ${
+                        showEditInput
+                            ? `<div class="edit-box-inline">
+                                <textarea id="editCommentInput_${c.comment_id}" rows="2" class="input">${c.text}</textarea>
+                                <div class="btn-group" style="margin-top:8px;justify-content:flex-end;">
+                                    <button type="button" class="btn btn-ghost btn-sm" onclick="toggleEditComment('${c.comment_id}')">ביטול</button>
+                                    <button type="button" class="btn btn-primary btn-sm" onclick="saveEditedComment('${c.comment_id}')">שמירת עריכה</button>
+                                </div>
+                               </div>`
+                            : `<div class="discussion-text">${c.text}</div>`
+                    }
 
                     ${
                         c.lecturer_reply
@@ -834,28 +950,13 @@ function renderComments(comments) {
                             : ""
                     }
 
-                    ${
-                        isLecturer
-                            ? `<div class="discussion-actions">
-                                <button type="button" class="action-link" onclick="toggleReplyBox('${c.comment_id}')">
-                                    <svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
-                                    <span>${c.lecturer_reply ? "עריכת תשובת מרצה" : "הוספת תשובת מרצה"}</span>
-                                </button>
-                                <button type="button" class="action-link" onclick="pinComment('${c.comment_id}')">
-                                    <span>${c.pinned ? "ביטול הצמדה" : "הצמד לראש הדיון"}</span>
-                                </button>
-                                <button type="button" class="action-link" onclick="resolveComment('${c.comment_id}')">
-                                    <span>${c.resolved ? "סמן כפתוחה" : "סמן כנענתה"}</span>
-                                </button>
-                               </div>`
-                            : ""
-                    }
+                    ${actionLinks.length ? `<div class="discussion-actions">${actionLinks.join("")}</div>` : ""}
 
                     ${
                         showReplyInput
                             ? `<div class="reply-drawer">
                                 <input id="replyInput_${c.comment_id}" type="text" value="${(c.lecturer_reply || "").replace(/"/g, "&quot;")}" placeholder="הקלד תשובה רשמית לכיתה..." class="input input-sm" style="flex:1;" onkeydown="if(event.key==='Enter') submitLecturerReply('${c.comment_id}')" />
-                                <button type="button" class="btn btn-primary btn-sm" onclick="submitLecturerReply('${c.comment_id}')">פרסם תשובה</button>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="submitLecturerReply('${c.comment_id}')">שמירה</button>
                                 <button type="button" class="btn btn-ghost btn-sm" onclick="toggleReplyBox('${c.comment_id}')">ביטול</button>
                                </div>`
                             : ""
@@ -870,17 +971,13 @@ function renderComments(comments) {
 async function submitComment() {
     const text = document.getElementById("commentText").value.trim();
     const isAnon = document.getElementById("commentAnon").checked;
-
     if (!text) {
         showToast("נא להזין תוכן לפנייה לפני הפרסום.", "error");
         return;
     }
     const res = await fetch("/api/comments", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser ? currentUser.email : "",
-        },
+        headers: authHeaders(),
         body: JSON.stringify({
             author: currentUser ? currentUser.full_name : "סטודנט",
             author_email: currentUser ? currentUser.email : "",
@@ -901,19 +998,48 @@ async function submitComment() {
     }
 }
 
+async function saveEditedComment(commentId) {
+    const input = document.getElementById(`editCommentInput_${commentId}`);
+    if (!input || !input.value.trim()) return;
+    const res = await fetch("/api/comments/edit", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ comment_id: commentId, text: input.value.trim() }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        editingCommentId = null;
+        currentAppState.comments = data.comments;
+        renderComments(data.comments);
+        showToast("השאלה עודכנה בהצלחה.");
+    } else {
+        showToast(data.error || "שגיאה בעריכת השאלה", "error");
+    }
+}
+
+async function deleteComment(commentId) {
+    if (!confirm("האם למחוק שאלה זו לצמיתות?")) return;
+    const res = await fetch("/api/comments/delete", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ comment_id: commentId }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.comments = data.comments;
+        renderComments(data.comments);
+        showToast("השאלה נמחקה.");
+    } else {
+        showToast(data.error || "אין הרשאה למחוק שאלה זו", "error");
+    }
+}
+
 async function toggleCommentLike(commentId) {
     if (!currentUser) return;
     const res = await fetch("/api/comments/upvote", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser.email,
-        },
-        body: JSON.stringify({
-            comment_id: commentId,
-            voter_key: currentUser.email,
-            strict: false,
-        }),
+        headers: authHeaders(),
+        body: JSON.stringify({ comment_id: commentId, voter_key: currentUser.email, strict: false }),
     });
     const data = await res.json();
     if (data.ok) {
@@ -925,10 +1051,7 @@ async function toggleCommentLike(commentId) {
 async function resolveComment(commentId) {
     const res = await fetch("/api/comments/resolve", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser ? currentUser.email : "",
-        },
+        headers: authHeaders(),
         body: JSON.stringify({ comment_id: commentId }),
     });
     const data = await res.json();
@@ -941,10 +1064,7 @@ async function resolveComment(commentId) {
 async function pinComment(commentId) {
     const res = await fetch("/api/comments/resolve", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser ? currentUser.email : "",
-        },
+        headers: authHeaders(),
         body: JSON.stringify({ comment_id: commentId, toggle_pin: true }),
     });
     const data = await res.json();
@@ -959,26 +1079,34 @@ async function submitLecturerReply(commentId) {
     if (!input || !input.value.trim()) return;
     const res = await fetch("/api/comments/resolve", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser ? currentUser.email : "",
-        },
-        body: JSON.stringify({
-            comment_id: commentId,
-            lecturer_reply: input.value.trim(),
-        }),
+        headers: authHeaders(),
+        body: JSON.stringify({ comment_id: commentId, lecturer_reply: input.value.trim() }),
     });
     const data = await res.json();
     if (data.ok) {
         openReplyCommentId = null;
         currentAppState.comments = data.comments;
         renderComments(data.comments);
-        showToast("תשובת המרצה פורסמה.");
+        showToast("תשובת המרצה נשמרה.");
+    }
+}
+
+async function clearLecturerReply(commentId) {
+    const res = await fetch("/api/comments/resolve", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ comment_id: commentId, clear_reply: true }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.comments = data.comments;
+        renderComments(data.comments);
+        showToast("תשובת המרצה הוסרה.");
     }
 }
 
 // =====================================================================
-// 5. FEATURE 3: EXECUTIVE LIVE POLLS (SLIDO STYLE + HISTORY + UNVOTE)
+// 5. MODULE 3: LIVE POLLS (FULL LIFECYCLE: LOCK/REOPEN/RESET/DELETE/UNVOTE)
 // =====================================================================
 
 function togglePollBuilder(forceState) {
@@ -986,21 +1114,32 @@ function togglePollBuilder(forceState) {
     if (!card) return;
     const shouldOpen = typeof forceState === "boolean" ? forceState : card.classList.contains("hidden");
     card.classList.toggle("hidden", !shouldOpen);
-    if (shouldOpen) {
-        document.getElementById("customPollQuestion").focus();
-    }
+    if (shouldOpen) document.getElementById("customPollQuestion").focus();
 }
 
 function addPollOptionField() {
     const list = document.getElementById("pollOptionsBuilderList");
     if (!list) return;
     const idx = list.querySelectorAll(".poll-opt-input").length + 1;
-    const inp = document.createElement("input");
-    inp.type = "text";
-    inp.className = "input input-sm poll-opt-input";
-    inp.placeholder = `אפשרות ${idx}`;
-    list.appendChild(inp);
-    inp.focus();
+    const row = document.createElement("div");
+    row.className = "poll-opt-row";
+    row.innerHTML = `
+        <input type="text" class="input input-sm poll-opt-input" placeholder="אפשרות ${idx}" />
+        <button type="button" class="icon-close" onclick="removePollOptionField(this)" title="הסר אפשרות">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+    `;
+    list.appendChild(row);
+    row.querySelector("input").focus();
+}
+
+function removePollOptionField(btn) {
+    const list = document.getElementById("pollOptionsBuilderList");
+    if (!list || list.querySelectorAll(".poll-opt-row").length <= 2) {
+        showToast("סקר חייב להכיל לפחות 2 אפשרויות תשובה.", "error");
+        return;
+    }
+    btn.closest(".poll-opt-row").remove();
 }
 
 function renderPolls(poll, allPolls = []) {
@@ -1008,17 +1147,24 @@ function renderPolls(poll, allPolls = []) {
     const cancelBtn = document.getElementById("cancelPollVoteBtn");
     const statVotes = document.getElementById("pollStatTotalVotes");
     const statTime = document.getElementById("pollStatCreatedAt");
+    const isLecturer = currentUser && currentUser.role === "lecturer";
 
     if (!poll) {
         container.innerHTML = `<div class="empty-forum-state">אין סקר פעיל כרגע בשיעור.</div>`;
         cancelBtn.classList.add("hidden");
         if (statVotes) statVotes.textContent = "0";
+        const historySec = document.getElementById("pollHistorySection");
+        if (historySec) historySec.classList.add("hidden");
         return;
     }
 
     if (statVotes) statVotes.textContent = poll.total_votes;
-    if (statTime) statTime.textContent = poll.created_at ? `נפתח בשעה ${poll.created_at}` : "מתעדכן בזמן אמת";
-    cancelBtn.classList.toggle("hidden", !poll.has_voted);
+    if (statTime) {
+        statTime.textContent = poll.is_active
+            ? `פתוח להצבעה (${poll.created_at})`
+            : `ההצבעה סגורה — תוצאות סופיות`;
+    }
+    cancelBtn.classList.toggle("hidden", !(poll.has_voted && poll.is_active));
 
     const maxVotes = Math.max(0, ...poll.options.map((o) => poll.votes[o] || 0));
 
@@ -1029,9 +1175,10 @@ function renderPolls(poll, allPolls = []) {
             const isMine = poll.my_choice === opt;
             const isLeading = maxVotes > 0 && count === maxVotes;
             const safeOpt = opt.replace(/'/g, "\\'");
+            const clickAttr = poll.is_active ? `onclick="voteInPoll('${poll.poll_id}', '${safeOpt}')"` : "";
 
             return `
-            <div class="poll-choice-card ${isMine ? "is-chosen" : ""} ${isLeading ? "is-leading" : ""}" onclick="voteInPoll('${poll.poll_id}', '${safeOpt}')">
+            <div class="poll-choice-card ${isMine ? "is-chosen" : ""} ${isLeading ? "is-leading" : ""} ${!poll.is_active ? "is-locked" : ""}" ${clickAttr}>
                 <div class="poll-choice-fill" style="width:${pct}%;"></div>
                 <div class="poll-choice-content">
                     <div class="poll-choice-right">
@@ -1059,23 +1206,45 @@ function renderPolls(poll, allPolls = []) {
         })
         .join("");
 
+    const lecturerPollControls = isLecturer
+        ? `
+        <div class="btn-group">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="togglePollLock('${poll.poll_id}')">
+                ${poll.is_active ? "סגירת הצבעה" : "פתיחה מחדש"}
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="resetPollVotes('${poll.poll_id}')">
+                איפוס הצבעות
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" style="color:var(--red-ink);" onclick="deletePoll('${poll.poll_id}')">
+                מחיקת סקר
+            </button>
+        </div>`
+        : `<span>הצבעה אחת לכל סטודנט מאומת</span>`;
+
     container.innerHTML = `
-        <div class="live-poll-question">${poll.question}</div>
+        <div class="row-between" style="margin-bottom:6px;">
+            <div class="live-poll-question" style="margin-bottom:0;">${poll.question}</div>
+            <span class="tag ${poll.is_active ? "tag-green" : "tag-amber"}">
+                ${poll.is_active ? "פתוח להצבעה" : "הצבעה נעולה"}
+            </span>
+        </div>
         <div class="live-poll-hint">
             ${
-                poll.has_voted
-                    ? "הצבעתך נקלטה. ניתן ללחוץ על אפשרות אחרת לשינוי בחירה, או ללחוץ שוב על בחירתך לביטול."
+                !poll.is_active
+                    ? "המרצה נעל את ההצבעה בסקר זה. מוצגות התוצאות הסופיות."
+                    : poll.has_voted
+                    ? "הצבעתך נקלטה. ניתן ללחוץ על אפשרות אחרת לשינוי בחירה, או שוב על בחירתך לביטול."
                     : "לחץ על אחת האפשרויות כדי להצביע. התוצאות מתעדכנות בזמן אמת."
             }
         </div>
         <div class="poll-options-stack">${optionsHtml}</div>
         <div class="poll-card-footer">
             <span>מזהה סקר: <code>${poll.poll_id}</code></span>
-            <span>הצבעה אחת לכל סטודנט מאומת</span>
+            ${lecturerPollControls}
         </div>
     `;
 
-    // Render Past Polls History (excluding the active poll)
+    // Render Past Polls History with Lecturer Reactivate & Delete Controls
     const pastPolls = (allPolls || []).filter((p) => p.poll_id !== poll.poll_id);
     const historySec = document.getElementById("pollHistorySection");
     const historyList = document.getElementById("pollHistoryList");
@@ -1090,13 +1259,20 @@ function renderPolls(poll, allPolls = []) {
                         (best, cur) => ((p.votes[cur] || 0) > (p.votes[best] || 0) ? cur : best),
                         p.options[0]
                     );
+                    const pastActions = isLecturer
+                        ? `
+                        <div class="table-actions">
+                            <button type="button" class="btn-table" onclick="togglePollLock('${p.poll_id}', true)">הפעל מחדש</button>
+                            <button type="button" class="btn-table danger" onclick="deletePoll('${p.poll_id}')">מחק</button>
+                        </div>`
+                        : "";
                     return `
                     <div class="poll-history-item">
                         <div>
                             <strong>${p.question}</strong>
-                            <div class="card-sub">תוצאה מובילה: ${topOpt} (${p.percentages[topOpt] || 0}%)</div>
+                            <div class="card-sub">תוצאה מובילה: ${topOpt} (${p.percentages[topOpt] || 0}%) · ${p.total_votes} מצביעים</div>
                         </div>
-                        <span class="meta-pill">${p.total_votes} מצביעים</span>
+                        ${pastActions}
                     </div>
                 `;
                 })
@@ -1109,40 +1285,27 @@ async function voteInPoll(pollId, option) {
     if (!currentUser) return;
     const res = await fetch("/api/polls/vote", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser.email,
-        },
-        body: JSON.stringify({
-            poll_id: pollId,
-            option,
-            voter_key: currentUser.email,
-        }),
+        headers: authHeaders(),
+        body: JSON.stringify({ poll_id: pollId, option, voter_key: currentUser.email }),
     });
     const data = await res.json();
     if (data.ok) {
         currentAppState.active_poll = data.active_poll;
         currentAppState.polls = data.polls || currentAppState.polls;
         renderPolls(data.active_poll, currentAppState.polls);
-        if (!data.active_poll.has_voted) {
-            showToast("הצבעתך בסקר בוטלה.");
-        } else {
-            showToast(`בחירתך ("${data.active_poll.my_choice}") נשמרה.`);
-        }
+        showToast(!data.active_poll.has_voted ? "הצבעתך בסקר בוטלה." : `בחירתך ("${data.active_poll.my_choice}") נשמרה.`);
+    } else {
+        showToast(data.error || "לא ניתן להצביע בסקר זה", "error");
     }
 }
 
 async function cancelMyPollVote() {
     if (!currentUser || !currentAppState || !currentAppState.active_poll) return;
-    const pollId = currentAppState.active_poll.poll_id;
     const res = await fetch("/api/polls/vote", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser.email,
-        },
+        headers: authHeaders(),
         body: JSON.stringify({
-            poll_id: pollId,
+            poll_id: currentAppState.active_poll.poll_id,
             cancel: true,
             voter_key: currentUser.email,
         }),
@@ -1156,13 +1319,61 @@ async function cancelMyPollVote() {
     }
 }
 
+async function togglePollLock(pollId, activate = null) {
+    const body = { poll_id: pollId };
+    if (activate !== null) body.activate = activate;
+    const res = await fetch("/api/polls/toggle_status", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.active_poll = data.active_poll;
+        currentAppState.polls = data.polls || [];
+        renderPolls(data.active_poll, currentAppState.polls);
+        showToast("סטטוס הסקר עודכן.");
+    } else {
+        showToast(data.error || "שגיאה בעדכון הסקר", "error");
+    }
+}
+
+async function resetPollVotes(pollId) {
+    if (!confirm("לאפס את כל ההצבעות בסקר זה ל-0?")) return;
+    const res = await fetch("/api/polls/reset", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ poll_id: pollId }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.active_poll = data.active_poll;
+        currentAppState.polls = data.polls || [];
+        renderPolls(data.active_poll, currentAppState.polls);
+        showToast("כל ההצבעות בסקר אופסו.");
+    }
+}
+
+async function deletePoll(pollId) {
+    if (!confirm("למחוק סקר זה לצמיתות?")) return;
+    const res = await fetch("/api/polls/delete", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ poll_id: pollId }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.active_poll = data.active_poll;
+        currentAppState.polls = data.polls || [];
+        renderPolls(data.active_poll, currentAppState.polls);
+        showToast("הסקר נמחק.");
+    }
+}
+
 async function launchPresetPoll(presetKey) {
     const res = await fetch("/api/polls", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser ? currentUser.email : "",
-        },
+        headers: authHeaders(),
         body: JSON.stringify({ preset_key: presetKey }),
     });
     const data = await res.json();
@@ -1185,10 +1396,7 @@ async function launchCustomPoll() {
     }
     const res = await fetch("/api/polls", {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-User-Email": currentUser ? currentUser.email : "",
-        },
+        headers: authHeaders(),
         body: JSON.stringify({ question: q, options }),
     });
     const data = await res.json();
@@ -1203,40 +1411,188 @@ async function launchCustomPoll() {
 }
 
 // =====================================================================
-// 6. FEATURE 4 & 5: VIDEO SUMMARIES & HOMEWORK REVIEW
+// 6. MODULE 4: LECTURE SUMMARIES (GENERATE, UPLOAD, EDIT, DELETE, EXPORT)
 // =====================================================================
+
+function toggleSummaryGenerator(forceState) {
+    const card = document.getElementById("summaryGeneratorCard");
+    if (!card) return;
+    const shouldOpen = typeof forceState === "boolean" ? forceState : card.classList.contains("hidden");
+    card.classList.toggle("hidden", !shouldOpen);
+}
+
+function setSummarySearch(q) {
+    summarySearchQuery = (q || "").trim().toLowerCase();
+    if (currentAppState) renderSummaries(currentAppState.summaries);
+}
+
+function loadTranscriptFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        document.getElementById("videoTranscriptInput").value = e.target.result;
+        document.getElementById("videoTitleInput").value = file.name.replace(/\.[^.]+$/, "");
+        showToast(`קובץ התמלול "${file.name}" נטען ומוכן להפקת סיכום.`);
+    };
+    reader.readAsText(file, "UTF-8");
+}
+
+function toggleEditSummary(summaryId) {
+    editingSummaryId = editingSummaryId === summaryId ? null : summaryId;
+    if (currentAppState) renderSummaries(currentAppState.summaries);
+}
+
+function exportSummaryMarkdown(summaryId) {
+    if (!currentAppState) return;
+    const s = (currentAppState.summaries || []).find((x) => x.summary_id === summaryId);
+    if (!s) return;
+    const md = [
+        `# ${s.title}`,
+        `תאריך: ${s.created_at} | מנוע: ${s.engine_used}`,
+        "",
+        "## תקציר מנהלים",
+        s.overview,
+        "",
+        "## מושגי מפתח",
+        ...s.key_concepts.map((c) => `- ${c}`),
+        "",
+        "## שאלות שעלו בשיעור",
+        ...s.questions_raised.map((q) => `- ${q}`),
+        "",
+        "## משימות להמשך",
+        ...s.action_items.map((a) => `- [ ] ${a}`),
+    ].join("\n");
+
+    const blob = new Blob(["\ufeff" + md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${s.summary_id}_summary.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+}
 
 function renderSummaries(summaries) {
     const container = document.getElementById("summariesContainer");
-    if (!summaries || !summaries.length) {
-        container.innerHTML = `<p class="card-sub">טרם הופקו סיכומי הרצאות.</p>`;
+    const list = summaries || [];
+    const statEl = document.getElementById("summaryCountStat");
+    if (statEl) statEl.textContent = list.length;
+
+    const isLecturer = currentUser && currentUser.role === "lecturer";
+    const filtered = list.filter((s) => {
+        if (!summarySearchQuery) return true;
+        const hay = `${s.title} ${s.overview} ${s.key_concepts.join(" ")} ${s.action_items.join(" ")}`.toLowerCase();
+        return hay.includes(summarySearchQuery);
+    });
+
+    if (!filtered.length) {
+        container.innerHTML = `<div class="empty-forum-state">לא נמצאו סיכומי הרצאות להצגה.</div>`;
         return;
     }
-    container.innerHTML = summaries
-        .map(
-            (s) => `
-        <div class="summary-block">
-            <div class="row-between">
-                <h3>${s.title}</h3>
-                <span class="meta-pill">${s.engine_used}</span>
-            </div>
-            <p style="font-size:13px;margin:6px 0;color:#334155;">${s.overview}</p>
-            <strong style="font-size:12.5px;">מושגי מפתח:</strong>
-            <ul>${s.key_concepts.map((c) => `<li>${c}</li>`).join("")}</ul>
-            <strong style="font-size:12.5px;">שאלות שעלו בהרצאה:</strong>
-            <ul>${s.questions_raised.map((q) => `<li>${q}</li>`).join("")}</ul>
-            <strong style="font-size:12.5px;">משימות להמשך:</strong>
-            <ul>${s.action_items.map((a) => `<li>${a}</li>`).join("")}</ul>
-        </div>
-    `
-        )
+
+    container.innerHTML = filtered
+        .map((s) => {
+            const isEditing = isLecturer && editingSummaryId === s.summary_id;
+            const lecturerBtns = isLecturer
+                ? `
+                <button type="button" class="btn btn-secondary btn-sm" onclick="toggleEditSummary('${s.summary_id}')">עריכה</button>
+                <button type="button" class="btn btn-ghost btn-sm" style="color:var(--red-ink);" onclick="deleteSummary('${s.summary_id}')">מחיקה</button>
+                `
+                : "";
+
+            return `
+            <article class="summary-exec-card">
+                <div class="summary-exec-head">
+                    <div>
+                        <div class="summary-exec-title">${s.title}</div>
+                        <div class="card-sub">${s.created_at} · ${s.engine_used}</div>
+                    </div>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="exportSummaryMarkdown('${s.summary_id}')">הורדת סיכום (.md)</button>
+                        ${lecturerBtns}
+                    </div>
+                </div>
+
+                ${
+                    isEditing
+                        ? `<div class="edit-box-inline" style="margin-top:0;margin-bottom:12px;">
+                            <div class="field">
+                                <label>כותרת הסיכום</label>
+                                <input id="editSumTitle_${s.summary_id}" type="text" value="${s.title.replace(/"/g, "&quot;")}" class="input input-sm" />
+                            </div>
+                            <div class="field">
+                                <label>תקציר מנהלים</label>
+                                <textarea id="editSumOverview_${s.summary_id}" rows="3" class="input">${s.overview}</textarea>
+                            </div>
+                            <div class="btn-group" style="justify-content:flex-end;">
+                                <button type="button" class="btn btn-ghost btn-sm" onclick="toggleEditSummary('${s.summary_id}')">ביטול</button>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="saveEditedSummary('${s.summary_id}')">שמירת שינויים</button>
+                            </div>
+                           </div>`
+                        : `<div class="summary-overview">${s.overview}</div>`
+                }
+
+                <div class="summary-grid-3">
+                    <div class="summary-col">
+                        <div class="summary-col-title">מושגי מפתח</div>
+                        <ul>${s.key_concepts.map((c) => `<li>${c}</li>`).join("")}</ul>
+                    </div>
+                    <div class="summary-col">
+                        <div class="summary-col-title">שאלות שעלו בכיתה</div>
+                        <ul>${s.questions_raised.map((q) => `<li>${q}</li>`).join("")}</ul>
+                    </div>
+                    <div class="summary-col">
+                        <div class="summary-col-title">משימות להמשך</div>
+                        <ul>${s.action_items.map((a) => `<li>${a}</li>`).join("")}</ul>
+                    </div>
+                </div>
+            </article>
+        `;
+        })
         .join("");
+}
+
+async function saveEditedSummary(summaryId) {
+    const title = document.getElementById(`editSumTitle_${summaryId}`).value.trim();
+    const overview = document.getElementById(`editSumOverview_${summaryId}`).value.trim();
+    const res = await fetch("/api/video/edit", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ summary_id: summaryId, title, overview }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        editingSummaryId = null;
+        currentAppState.summaries = data.summaries;
+        renderSummaries(data.summaries);
+        showToast("סיכום ההרצאה עודכן.");
+    } else {
+        showToast(data.error || "שגיאה בעדכון הסיכום", "error");
+    }
+}
+
+async function deleteSummary(summaryId) {
+    if (!confirm("למחוק סיכום הרצאה זה?")) return;
+    const res = await fetch("/api/video/delete", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ summary_id: summaryId }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.summaries = data.summaries;
+        renderSummaries(data.summaries);
+        showToast("הסיכום נמחק.");
+    } else {
+        showToast(data.error || "שגיאה במחיקת הסיכום", "error");
+    }
 }
 
 async function loadSampleTranscript() {
     const res = await fetch("/api/video/summarize", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({
             title: "הרצאה מוקלטת — תכנון ארכיטקטורה ו-KISS",
             use_sample_transcript: true,
@@ -1244,6 +1600,7 @@ async function loadSampleTranscript() {
     });
     const data = await res.json();
     if (data.ok) {
+        toggleSummaryGenerator(false);
         currentAppState.summaries = data.summaries;
         renderSummaries(data.summaries);
         showToast("תמלול הדוגמה עובד לסיכום מובנה.");
@@ -1259,41 +1616,130 @@ async function generateVideoSummary() {
     }
     const res = await fetch("/api/video/summarize", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
         body: JSON.stringify({ title, transcript_text: transcript }),
     });
     const data = await res.json();
     if (data.ok) {
+        document.getElementById("videoTranscriptInput").value = "";
+        toggleSummaryGenerator(false);
         currentAppState.summaries = data.summaries;
         renderSummaries(data.summaries);
         showToast("סיכום ההרצאה הופק בהצלחה.");
     }
 }
 
+// =====================================================================
+// 7. MODULE 5: HOMEWORK COHORT REVIEW (BATCH CSV, DETAIL MODAL, DELETE, EXPORT)
+// =====================================================================
+
+function toggleHomeworkSubmitDrawer(forceState) {
+    const card = document.getElementById("hwSubmitCard");
+    if (!card) return;
+    const shouldOpen = typeof forceState === "boolean" ? forceState : card.classList.contains("hidden");
+    card.classList.toggle("hidden", !shouldOpen);
+    if (shouldOpen) document.getElementById("hwRepoUrl").focus();
+}
+
+function setHomeworkSearch(q) {
+    homeworkSearchQuery = (q || "").trim().toLowerCase();
+    if (currentAppState) renderHomework(currentAppState.homework_comparison);
+}
+
+function downloadHomeworkCSV() {
+    window.location.href = "/api/homework/export";
+}
+
+function renderScoreCell(val) {
+    return `
+        <span class="score-cell">
+            <span>${val}</span>
+            <span class="score-bar-mini"><span class="score-bar-mini-fill" style="width:${val}%;"></span></span>
+        </span>
+    `;
+}
+
 function renderHomework(comp) {
     if (!comp) return;
+    const avgs = comp.class_averages || { overall: 0, oop: 0, docs: 0, tests: 0 };
+    document.getElementById("hwStatCount").textContent = comp.count || 0;
+    document.getElementById("hwStatAvg").textContent = avgs.overall;
+    document.getElementById("hwAvgOverall").textContent = avgs.overall;
+    document.getElementById("hwAvgOop").textContent = avgs.oop;
+    document.getElementById("hwAvgDocs").textContent = avgs.docs;
+    document.getElementById("hwAvgTests").textContent = avgs.tests;
     document.getElementById("homeworkInsightBanner").textContent = comp.comparison_insights;
+
+    const list = (comp.ranked_reviews || []).filter((r) => {
+        if (!homeworkSearchQuery) return true;
+        return `${r.student_name} ${r.repo_url}`.toLowerCase().includes(homeworkSearchQuery);
+    });
 
     const tbody = document.getElementById("homeworkTableBody");
     tbody.innerHTML = "";
-    (comp.ranked_reviews || []).forEach((r, idx) => {
+    if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">אין מאגרים תואמים לסינון.</td></tr>`;
+        return;
+    }
+
+    list.forEach((r, idx) => {
+        const safeUrl = r.repo_url.replace(/'/g, "\\'");
+        const safeName = r.student_name.replace(/'/g, "\\'");
         const tr = document.createElement("tr");
-        const strengthsHtml = r.strengths.map((s) => `<div>— ${s}</div>`).join("");
-        const impHtml = r.improvements
-            .map((i) => `<div style="color:#64748b;">המלצה: ${i}</div>`)
-            .join("");
+        const deleteBtn = r.can_delete
+            ? `<button type="button" class="btn-table danger" onclick="deleteHomeworkReview('${safeUrl}')">מחיקה</button>`
+            : "";
+
         tr.innerHTML = `
             <td><strong>#${idx + 1}</strong></td>
             <td><strong>${r.student_name}</strong></td>
             <td class="dir-ltr"><a href="${r.repo_url}" target="_blank" rel="noopener">${r.repo_url}</a></td>
-            <td>${r.oop_score}</td>
-            <td>${r.docs_score}</td>
-            <td>${r.tests_score}</td>
-            <td><strong>${r.overall_score}/100</strong></td>
-            <td>${strengthsHtml}${impHtml}</td>
+            <td>${renderScoreCell(r.oop_score)}</td>
+            <td>${renderScoreCell(r.docs_score)}</td>
+            <td>${renderScoreCell(r.tests_score)}</td>
+            <td><span class="tag ${r.overall_score >= 85 ? "tag-green" : "tag-amber"}">${r.overall_score}/100</span></td>
+            <td>
+                <div class="table-actions">
+                    <button type="button" class="btn-table" onclick="openHomeworkDetailModal('${safeUrl}')">דו"ח מלא</button>
+                    <button type="button" class="btn-table" onclick="reanalyzeRepo('${safeUrl}', '${safeName}')">ניתוח מחדש</button>
+                    ${deleteBtn}
+                </div>
+            </td>
         `;
         tbody.appendChild(tr);
     });
+}
+
+function openHomeworkDetailModal(repoUrl) {
+    if (!currentAppState || !currentAppState.homework_comparison) return;
+    const item = (currentAppState.homework_comparison.ranked_reviews || []).find(
+        (r) => r.repo_url === repoUrl
+    );
+    if (!item) return;
+
+    document.getElementById("hwDetailTitle").textContent = `דו"ח סקירת עומק — ${item.student_name}`;
+    document.getElementById("hwDetailBody").innerHTML = `
+        <div class="hw-detail-scores">
+            <div class="hw-detail-box"><span>ציון משוקלל</span><strong>${item.overall_score}</strong></div>
+            <div class="hw-detail-box"><span>OOP</span><strong>${item.oop_score}</strong></div>
+            <div class="hw-detail-box"><span>תיעוד</span><strong>${item.docs_score}</strong></div>
+            <div class="hw-detail-box"><span>בדיקות</span><strong>${item.tests_score}</strong></div>
+        </div>
+        <div class="callout-strip" style="margin-bottom:12px;">${item.summary}</div>
+        <div class="summary-col" style="margin-bottom:10px;">
+            <div class="summary-col-title">נקודות חוזקה שאותרו</div>
+            <ul>${item.strengths.map((s) => `<li>${s}</li>`).join("")}</ul>
+        </div>
+        <div class="summary-col">
+            <div class="summary-col-title">המלצות לשיפור</div>
+            <ul>${item.improvements.map((i) => `<li>${i}</li>`).join("")}</ul>
+        </div>
+    `;
+    document.getElementById("hwDetailModal").classList.remove("hidden");
+}
+
+function closeHomeworkDetailModal() {
+    document.getElementById("hwDetailModal").classList.add("hidden");
 }
 
 async function submitHomeworkReview() {
@@ -1307,13 +1753,85 @@ async function submitHomeworkReview() {
     }
     const res = await fetch("/api/homework/review", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(),
+        body: JSON.stringify({ student_name: studentName, repo_url: repoUrl }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        document.getElementById("hwRepoUrl").value = "";
+        toggleHomeworkSubmitDrawer(false);
+        currentAppState.homework_comparison = data.homework_comparison;
+        renderHomework(data.homework_comparison);
+        showToast(`מאגר המטלה של ${studentName} נותח והושווה.`);
+    } else {
+        showToast(data.error || "שגיאה בניתוח המאגר", "error");
+    }
+}
+
+async function reanalyzeRepo(repoUrl, studentName) {
+    const res = await fetch("/api/homework/review", {
+        method: "POST",
+        headers: authHeaders(),
         body: JSON.stringify({ student_name: studentName, repo_url: repoUrl }),
     });
     const data = await res.json();
     if (data.ok) {
         currentAppState.homework_comparison = data.homework_comparison;
         renderHomework(data.homework_comparison);
-        showToast(`מאגר המטלה של ${studentName} נותח והושווה.`);
+        showToast(`המאגר של ${studentName} נותח מחדש בהצלחה.`);
+    }
+}
+
+async function deleteHomeworkReview(repoUrl) {
+    if (!confirm("להסיר מאגר זה מטבלת ההשוואה?")) return;
+    const res = await fetch("/api/homework/delete", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ repo_url: repoUrl }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.homework_comparison = data.homework_comparison;
+        renderHomework(data.homework_comparison);
+        showToast("המאגר הוסר מטבלת ההשוואה.");
+    } else {
+        showToast(data.error || "אין הרשאה להסיר מאגר זה", "error");
+    }
+}
+
+function uploadHomeworkBatchCSV(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        const res = await fetch("/api/homework/batch", {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({ csv_text: e.target.result }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+            currentAppState.homework_comparison = data.homework_comparison;
+            renderHomework(data.homework_comparison);
+            showToast(`נותחו בהצלחה ${data.added_count} מאגרים מתוך ${file.name}.`);
+        } else {
+            showToast(data.error || "שגיאה בטעינת קובץ המאגרים", "error");
+        }
+    };
+    reader.readAsText(file, "UTF-8");
+}
+
+async function loadSampleHomeworkBatch() {
+    const res = await fetch("/api/homework/batch", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ use_sample_csv: true }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        toggleHomeworkSubmitDrawer(false);
+        currentAppState.homework_comparison = data.homework_comparison;
+        renderHomework(data.homework_comparison);
+        showToast(`נטענו ונותחו ${data.added_count} מאגרי דוגמה כיתתיים.`);
     }
 }

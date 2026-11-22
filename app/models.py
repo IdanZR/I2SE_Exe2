@@ -83,11 +83,14 @@ class CommentItem:
     upvoters: Set[str] = field(default_factory=set)
     resolved: bool = False
     pinned: bool = False
+    edited: bool = False
     lecturer_reply: str = ""
     created_at: str = ""
 
-    def to_dict(self, viewer_email: str = "") -> Dict[str, Any]:
+    def to_dict(self, viewer_email: str = "", viewer_role: str = "student") -> Dict[str, Any]:
         clean_viewer = (viewer_email or "").strip().lower()
+        is_owner = bool(clean_viewer and clean_viewer == (self.author_email or "").strip().lower())
+        is_lecturer = (viewer_role or "").strip().lower() == "lecturer"
         return {
             "comment_id": self.comment_id,
             "author": "סטודנט אנונימי" if self.is_anonymous else self.author,
@@ -100,8 +103,12 @@ class CommentItem:
             "upvotes": len(self.upvoters),
             "upvoters": list(self.upvoters),
             "liked_by_me": bool(clean_viewer and clean_viewer in self.upvoters),
+            "is_mine": is_owner,
+            "can_edit": is_owner or is_lecturer,
+            "can_delete": is_owner or is_lecturer,
             "resolved": self.resolved,
             "pinned": self.pinned,
+            "edited": self.edited,
             "lecturer_reply": self.lecturer_reply,
             "created_at": self.created_at,
         }
@@ -172,6 +179,12 @@ class RepoReviewResult:
     improvements: List[str]
     summary: str
     architecture_notes: str = ""
+    submitted_by_email: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+    def to_dict(self, viewer_email: str = "", viewer_role: str = "student") -> Dict[str, Any]:
+        data = asdict(self)
+        clean_viewer = (viewer_email or "").strip().lower()
+        is_owner = bool(clean_viewer and clean_viewer == (self.submitted_by_email or "").strip().lower())
+        is_lecturer = (viewer_role or "").strip().lower() == "lecturer"
+        data["can_delete"] = is_owner or is_lecturer
+        return data

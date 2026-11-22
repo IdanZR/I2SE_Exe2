@@ -159,12 +159,16 @@ class EngagementService:
         comment_id: str,
         lecturer_reply: str = "",
         toggle_pin: bool = False,
+        clear_reply: bool = False,
     ) -> CommentItem:
         if comment_id not in self._comments:
             raise KeyError(f"Comment '{comment_id}' not found.")
         item = self._comments[comment_id]
         if toggle_pin:
             item.pinned = not item.pinned
+        elif clear_reply:
+            item.lecturer_reply = ""
+            item.resolved = False
         elif lecturer_reply and lecturer_reply.strip():
             item.lecturer_reply = lecturer_reply.strip()
             item.resolved = True
@@ -172,12 +176,57 @@ class EngagementService:
             item.resolved = not item.resolved
         return item
 
-    def list_comments(self, viewer_email: str = "") -> List[Dict[str, Any]]:
+    def edit_comment(
+        self,
+        comment_id: str,
+        new_text: str,
+        new_category: Optional[str] = None,
+        requester_email: str = "",
+        requester_role: str = "student",
+    ) -> CommentItem:
+        """Edit an existing comment (allowed for the original author or Lecturer)."""
+        if comment_id not in self._comments:
+            raise KeyError(f"Comment '{comment_id}' not found.")
+        item = self._comments[comment_id]
+        clean_req = (requester_email or "").strip().lower()
+        is_owner = bool(clean_req and clean_req == (item.author_email or "").strip().lower())
+        is_lecturer = (requester_role or "").strip().lower() == "lecturer"
+        if not (is_owner or is_lecturer):
+            raise PermissionError("אין הרשאה לערוך שאלה של סטודנט אחר.")
+
+        clean_text = (new_text or "").strip()
+        if not clean_text:
+            raise ValueError("תוכן השאלה אינו יכול להיות ריק.")
+        item.text = clean_text
+        if new_category and new_category.strip():
+            item.category = new_category.strip()
+        item.edited = True
+        return item
+
+    def delete_comment(
+        self,
+        comment_id: str,
+        requester_email: str = "",
+        requester_role: str = "student",
+    ) -> bool:
+        """Delete a comment (allowed for the original author or Lecturer)."""
+        if comment_id not in self._comments:
+            raise KeyError(f"Comment '{comment_id}' not found.")
+        item = self._comments[comment_id]
+        clean_req = (requester_email or "").strip().lower()
+        is_owner = bool(clean_req and clean_req == (item.author_email or "").strip().lower())
+        is_lecturer = (requester_role or "").strip().lower() == "lecturer"
+        if not (is_owner or is_lecturer):
+            raise PermissionError("אין הרשאה למחוק שאלה של סטודנט אחר.")
+        del self._comments[comment_id]
+        return True
+
+    def list_comments(self, viewer_email: str = "", viewer_role: str = "student") -> List[Dict[str, Any]]:
         ordered = sorted(
             self._comments.values(),
             key=lambda c: (not c.pinned, c.resolved, -len(c.upvoters), c.comment_id),
         )
-        return [c.to_dict(viewer_email=viewer_email) for c in ordered]
+        return [c.to_dict(viewer_email=viewer_email, viewer_role=viewer_role) for c in ordered]
 
     # ------------------------------------------------------------------
     # Feature 3: On-the-Spot In-App Polls (With Vote Cancellation / Change)
@@ -279,11 +328,44 @@ class EngagementService:
         poll.votes[option] += 1
         return poll
 
+    def toggle_poll_status(self, poll_id: str, activate: Optional[bool] = None) -> Poll:
+        """Close/lock voting on an active poll, or reopen/reactivate any poll."""
+        if poll_id not in self._polls:
+            raise KeyError(f"Poll '{poll_id}' not found.")
+        poll = self._polls[poll_id]
+        target = (not poll.is_active) if activate is None else bool(activate)
+        if target:
+            for existing in self._polls.values():
+                existing.is_active = False
+            poll.is_active = True
+        else:
+            poll.is_active = False
+        return poll
+
+    def reset_poll_votes(self, poll_id: str) -> Poll:
+        """Clear all recorded votes on a poll so it can be re-run cleanly."""
+        if poll_id not in self._polls:
+            raise KeyError(f"Poll '{poll_id}' not found.")
+        poll = self._polls[poll_id]
+        poll.votes = {opt: 0 for opt in poll.options}
+        poll.voters.clear()
+        poll.voter_choices.clear()
+        return poll
+
+    def delete_poll(self, poll_id: str) -> bool:
+        """Permanently delete a poll by ID."""
+        if poll_id not in self._polls:
+            raise KeyError(f"Poll '{poll_id}' not found.")
+        del self._polls[poll_id]
+        return True
+
     def get_active_poll(self, viewer_email: str = "") -> Optional[Dict[str, Any]]:
-        for poll in reversed(list(self._polls.values())):
+        """Return the currently active poll, or the most recent closed poll if all are locked."""
+        all_polls = list(reversed(list(self._polls.values())))
+        for poll in all_polls:
             if poll.is_active:
                 return poll.to_dict(viewer_email=viewer_email)
-        return None
+        return all_polls[0].to_dict(viewer_email=viewer_email) if all_polls else None
 
     def list_polls(self, viewer_email: str = "") -> List[Dict[str, Any]]:
         return [p.to_dict(viewer_email=viewer_email) for p in reversed(list(self._polls.values()))]
