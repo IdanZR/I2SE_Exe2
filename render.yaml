@@ -1,0 +1,20 @@
+# Render Blueprint — One-Click Permanent HTTPS Public Portal
+# Exposes ONLY the Public Surface (Discussion, Polls, Lecture Summaries, Homework Review).
+# Classroom Attendance & Roster endpoints return 403 Forbidden and never leak classroom photos or QR codes.
+services:
+  - type: web
+    name: ariel-smartclass
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.main
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: SMARTCLASS_SURFACE
+        value: "public"
+      - key: SMARTCLASS_DEMO_MODE
+        value: "1"
+      - key: LECTURER_PASSCODE
+        value: "1234"

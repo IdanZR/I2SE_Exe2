@@ -63,7 +63,7 @@ This project implements a unified, lightweight **Tornado** web application (`app
 | **5** | Software Requirements Specification (SRS) | [`docs/SRS.md`](docs/SRS.md) |
 | **6** | Main Use Cases (Client Stories) | [`docs/USE_CASES.md`](docs/USE_CASES.md) |
 | **7 & 8** | Main Software Components, Class Diagrams & Sequence Diagrams | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| **9** | Testing Strategy (64 passing automated unit, security, CV, dual-listener, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
+| **9** | Testing Strategy (66 passing automated unit, security, CV, dual-listener, cloud-mode, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
 | **RBAC & CRUD** | Full System Logic, State Machines & Role Permissions Specification | [`docs/SYSTEM_LOGIC_SPEC.md`](docs/SYSTEM_LOGIC_SPEC.md) |
 | **10–12** | KISS Tornado Web App Demo & 10-Minute Live Playbook | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
 
@@ -97,13 +97,18 @@ cloudflared tunnel --url http://127.0.0.1:8001
 - **Live Acceptance Check:**
   1. On a phone over cellular data, open the Cloudflare HTTPS URL → vote in an active poll and confirm the Attendance tab blocks check-in with instructions to connect to the classroom Hotspot and scan the QR.
   2. On a phone connected to the classroom Hotspot, scan the QR (`http://192.168.137.1:8000/...`) → select a seat and confirm the check-in appears immediately in the lecturer view.
-- **Permanent / Production Deployment Notes:** For a fixed domain, configure a named Cloudflare Tunnel + Cloudflare Access authentication before using real student data. If the portal must remain online when the lecturer's laptop is off, host the portal and database on a permanent server and run only a local Hotspot attendance gateway on the lecturer's laptop during class.
+#### Option B — Permanent 24/7 Public HTTPS URL on Render (1-Click Blueprint)
+To give students a **fixed, permanent URL** they can type into any browser at home even when the lecturer's laptop is off:
+1. Sign in to [render.com](https://render.com) with GitHub → **New +** → **Blueprint**.
+2. Select repository **`IdanZR/zoomProject`** (Render automatically reads [`render.yaml`](render.yaml)).
+3. Click **Apply** — Render builds and launches the portal in `SMARTCLASS_SURFACE=public` mode on `0.0.0.0:$PORT` with `/healthz` health checks, giving you a permanent HTTPS URL (e.g. `https://ariel-smartclass.onrender.com`).
 - **Configuration Env Vars:**
+  - `SMARTCLASS_SURFACE`: `dual` (default local laptop: Classroom `:8000` + Public `127.0.0.1:8001`), `public` (single cloud listener on `0.0.0.0:$PORT` with Attendance blocked via 403), or `classroom`.
   - `SMARTCLASS_DEMO_MODE=1` (default, lecturer passcode `1234`, DB `data/runtime/teaching_tool.db`) vs `SMARTCLASS_DEMO_MODE=0` (clean production mode, requires `LECTURER_PASSCODE`, disables `/api/attendance/simulate`, DB `data/runtime/teaching_tool_prod.db` or `SMARTCLASS_DB_PATH`; existing rows in the chosen DB file are preserved across restarts).
   - `SMARTCLASS_CLASSROOM_HOST` (`0.0.0.0`), `SMARTCLASS_CLASSROOM_PORT` (`8000`), `SMARTCLASS_PUBLIC_HOST` (`127.0.0.1`), `SMARTCLASS_PUBLIC_PORT` (`8001`), `SMARTCLASS_DISABLE_PUBLIC_LISTENER` (`0`).
   - Optional AI / GitHub env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN`.
 
-### 3. Run the Reproducible Automated Test Suite (64 Tests — To-Do #9)
+### 3. Run the Reproducible Automated Test Suite (66 Tests — To-Do #9)
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
 ```

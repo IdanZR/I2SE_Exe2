@@ -1,14 +1,16 @@
 """Integration tests for Dual-Surface Tornado Listeners (Classroom Hotspot vs Public/Tunnel)."""
 
 import json
+import os
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import tornado.httpserver
 import tornado.netutil
 import tornado.testing
 
-from app.main import ApplicationContext, create_dual_apps
+from app.main import ApplicationContext, create_dual_apps, resolve_server_config
 
 
 class TestDualSurfaceListeners(tornado.testing.AsyncTestCase):
@@ -260,3 +262,39 @@ class TestDualSurfaceListeners(tornado.testing.AsyncTestCase):
             chk["claimed_box_id"] == 5 and chk["student_name"] == "עידן כהן"
             for chk in c_state["attendance"]["check_ins"]
         ))
+
+    @tornado.testing.gen_test
+    async def test_healthz_endpoint_reports_surface_on_both_listeners(self) -> None:
+        """GET /healthz works without authentication on both classroom and public listeners."""
+        c_resp = await self.http_client.fetch(self._c_url("/healthz"))
+        p_resp = await self.http_client.fetch(self._p_url("/healthz"))
+        self.assertEqual(c_resp.code, 200)
+        self.assertEqual(p_resp.code, 200)
+        c_data = json.loads(c_resp.body.decode("utf-8"))
+        p_data = json.loads(p_resp.body.decode("utf-8"))
+        self.assertTrue(c_data["ok"])
+        self.assertEqual(c_data["surface"], "classroom")
+        self.assertTrue(p_data["ok"])
+        self.assertEqual(p_data["surface"], "public")
+
+    def test_cloud_public_surface_config_and_lightweight_startup(self) -> None:
+        """SMARTCLASS_SURFACE=public honors cloud $PORT and skips demo photo CV overhead."""
+        with mock.patch.dict(os.environ, {"SMARTCLASS_SURFACE": "public", "PORT": "10000"}, clear=False):
+            cfg = resolve_server_config()
+            self.assertEqual(cfg["mode"], "public")
+            self.assertEqual(cfg["bind_host"], "0.0.0.0")
+            self.assertEqual(cfg["bind_port"], 10000)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = ApplicationContext(
+                initial_open=False,
+                db_path=Path(tmp) / "cloud_pub.db",
+                demo_mode=True,
+                load_demo_photo=False,
+            )
+            try:
+                self.assertEqual(ctx.latest_raw_photo_bytes, b"")
+                self.assertIsNotNone(ctx.engagement_service.get_active_poll())
+                self.assertGreater(len(ctx.llm_service.list_summaries()), 0)
+            finally:
+                ctx.executor.shutdown(wait=False)

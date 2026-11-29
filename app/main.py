@@ -55,9 +55,11 @@ class ApplicationContext:
         require_qr_token: bool = True,
         require_roster_membership: bool = True,
         classroom_port: int = 8000,
+        load_demo_photo: bool = True,
     ) -> None:
         self.allow_test_ip_headers = allow_test_ip_headers
         self.classroom_port = int(classroom_port)
+        self.load_demo_photo = bool(load_demo_photo)
         if demo_mode is None:
             env_demo = os.environ.get("SMARTCLASS_DEMO_MODE", "1").strip().lower()
             self.demo_mode = env_demo not in ("0", "false", "no")
@@ -108,7 +110,7 @@ class ApplicationContext:
                 course_name="תכנות מונחה עצמים והנדסת תוכנה (כיתת אריאל)",
             )
         photo_path = DATA_DIR / "classroom_photo.jpg"
-        if photo_path.exists():
+        if self.load_demo_photo and photo_path.exists():
             raw_bytes = photo_path.read_bytes()
             self.latest_raw_photo_bytes = raw_bytes
             count, boxes, _ = self.headcount_service.detect_and_annotate(raw_bytes)
@@ -405,6 +407,17 @@ class LecturerAuthHandler(BaseAPIHandler):
 # =====================================================================
 # GLOBAL STATE & CACHED PHOTO IMAGE HANDLERS
 # =====================================================================
+
+class HealthCheckHandler(BaseAPIHandler):
+    """GET /healthz — Lightweight unauthenticated health probe for Render/Railway/load balancers."""
+
+    def get(self) -> None:
+        self.write_json({
+            "ok": True,
+            "surface": self.surface,
+            "demo_mode": self.ctx.demo_mode,
+        })
+
 
 class PublicAttendanceBlockedHandler(BaseAPIHandler):
     """Dedicated 403 guard mounted on all attendance & roster routes of the public/tunnel listener."""
@@ -1471,6 +1484,7 @@ def create_app(
         return (pattern, target, handler_kwargs)
 
     return tornado.web.Application([
+        (r"/healthz", HealthCheckHandler, handler_kwargs),
         (r"/api/state", StateHandler, handler_kwargs),
         (r"/api/auth/login", UserLoginHandler, handler_kwargs),
         (r"/api/auth/me", AuthMeHandler, handler_kwargs),
@@ -1536,39 +1550,97 @@ def create_dual_apps(
     return shared_ctx, classroom_app, public_app
 
 
-def main(
+def resolve_server_config(
     port: Optional[int] = None,
     public_port: Optional[int] = None,
-) -> None:
+) -> Dict[str, Any]:
+    """
+    Resolve runtime listener topology from environment variables:
+    - SMARTCLASS_SURFACE=public    -> Single cloud listener on 0.0.0.0:$PORT (Render/Railway/Fly.io),
+                                      Attendance/Roster blocked (403), Discussion/Polls/Summaries/Homework open 24/7.
+    - SMARTCLASS_SURFACE=classroom -> Single classroom listener on 0.0.0.0:$PORT.
+    - SMARTCLASS_SURFACE=dual      -> Default local mode: Classroom (:8000) + Public Tunnel Origin (127.0.0.1:8001).
+    """
+    raw_mode = os.environ.get("SMARTCLASS_SURFACE", "dual").strip().lower()
+    mode = raw_mode if raw_mode in ("dual", "public", "classroom") else "dual"
+    cloud_port_env = os.environ.get("PORT", "").strip()
+
+    if mode in ("public", "classroom"):
+        bind_port = int(
+            port
+            if port is not None
+            else (cloud_port_env or os.environ.get("SMARTCLASS_PUBLIC_PORT" if mode == "public" else "SMARTCLASS_CLASSROOM_PORT", "8000"))
+        )
+        bind_host = os.environ.get("SMARTCLASS_BIND_HOST", "0.0.0.0").strip() or "0.0.0.0"
+        return {
+            "mode": mode,
+            "bind_host": bind_host,
+            "bind_port": bind_port,
+            "classroom_host": bind_host,
+            "classroom_port": bind_port,
+            "public_host": bind_host,
+            "public_port": bind_port,
+            "disable_public": False,
+        }
+
     classroom_host = os.environ.get("SMARTCLASS_CLASSROOM_HOST", "0.0.0.0").strip() or "0.0.0.0"
     classroom_port = int(port if port is not None else os.environ.get("SMARTCLASS_CLASSROOM_PORT", "8000"))
     pub_host = os.environ.get("SMARTCLASS_PUBLIC_HOST", "127.0.0.1").strip() or "127.0.0.1"
     pub_port = int(public_port if public_port is not None else os.environ.get("SMARTCLASS_PUBLIC_PORT", "8001"))
     disable_public = os.environ.get("SMARTCLASS_DISABLE_PUBLIC_LISTENER", "0").strip().lower() in ("1", "true", "yes")
+    return {
+        "mode": "dual",
+        "classroom_host": classroom_host,
+        "classroom_port": classroom_port,
+        "public_host": pub_host,
+        "public_port": pub_port,
+        "disable_public": disable_public,
+    }
 
+
+def main(
+    port: Optional[int] = None,
+    public_port: Optional[int] = None,
+) -> None:
+    cfg = resolve_server_config(port=port, public_port=public_port)
     env_demo = os.environ.get("SMARTCLASS_DEMO_MODE", "1").strip().lower()
     is_demo = env_demo not in ("0", "false", "no")
+
     shared_ctx = ApplicationContext(
         initial_open=False,
         db_path=resolve_runtime_db_path(demo_mode=is_demo),
         demo_mode=is_demo,
-        classroom_port=classroom_port,
+        classroom_port=cfg["classroom_port"],
+        load_demo_photo=(cfg["mode"] != "public"),
     )
-    _, classroom_app, public_app = create_dual_apps(ctx=shared_ctx)
 
-    classroom_app.listen(classroom_port, address=classroom_host)
-    if not disable_public:
-        public_app.listen(pub_port, address=pub_host)
+    if cfg["mode"] in ("public", "classroom"):
+        single_app = create_app(ctx=shared_ctx, surface=cfg["mode"])
+        single_app.listen(cfg["bind_port"], address=cfg["bind_host"])
+        print("=" * 72, flush=True)
+        print(f"[OK] I2SE Ex2 - KISS Web-Based Teaching Tool is RUNNING ({cfg['mode'].upper()} Cloud Mode)!", flush=True)
+        print(f"   * Listening Address        : http://{cfg['bind_host']}:{cfg['bind_port']}", flush=True)
+        print(f"   * Health Check Endpoint    : /healthz", flush=True)
+        if cfg["mode"] == "public":
+            print("   * Attendance / Roster APIs : BLOCKED (403 - Hotspot classroom only)", flush=True)
+        print("=" * 72, flush=True)
+        tornado.ioloop.IOLoop.current().start()
+        return
+
+    _, classroom_app, public_app = create_dual_apps(ctx=shared_ctx)
+    classroom_app.listen(cfg["classroom_port"], address=cfg["classroom_host"])
+    if not cfg["disable_public"]:
+        public_app.listen(cfg["public_port"], address=cfg["public_host"])
 
     ips = NetworkGuard.detect_host_lan_ips()
     print("=" * 72, flush=True)
     print("[OK] I2SE Ex2 - KISS Web-Based Teaching Tool is RUNNING (Dual-Surface)!", flush=True)
-    print(f"   * Classroom Lecturer Local : http://127.0.0.1:{classroom_port}", flush=True)
-    print(f"   * Classroom Hotspot (QR)   : http://{ips['hotspot_ip']}:{classroom_port}", flush=True)
-    print(f"   * Classroom LAN URL        : http://{ips['lan_ip']}:{classroom_port}", flush=True)
-    if not disable_public:
-        print(f"   * Public / Remote Origin   : http://{pub_host}:{pub_port} (Attendance blocked -> 403)", flush=True)
-        print(f"   * Cloudflare Quick Tunnel  : cloudflared tunnel --url http://{pub_host}:{pub_port}", flush=True)
+    print(f"   * Classroom Lecturer Local : http://127.0.0.1:{cfg['classroom_port']}", flush=True)
+    print(f"   * Classroom Hotspot (QR)   : http://{ips['hotspot_ip']}:{cfg['classroom_port']}", flush=True)
+    print(f"   * Classroom LAN URL        : http://{ips['lan_ip']}:{cfg['classroom_port']}", flush=True)
+    if not cfg["disable_public"]:
+        print(f"   * Public / Remote Origin   : http://{cfg['public_host']}:{cfg['public_port']} (Attendance blocked -> 403)", flush=True)
+        print(f"   * Cloudflare Quick Tunnel  : cloudflared tunnel --url http://{cfg['public_host']}:{cfg['public_port']}", flush=True)
     print("=" * 72, flush=True)
     tornado.ioloop.IOLoop.current().start()
 
