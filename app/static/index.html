@@ -301,7 +301,7 @@
                             <div class="card-head compact-head">
                                 <div>
                                     <h2>סריקת QR בכיתה</h2>
-                                    <p class="card-sub">מזהה סשן: <code id="sessionIdText">-</code></p>
+                                    <p class="card-sub">מזהה סשן: <code id="sessionIdText">-</code> · קוד אימות: <code id="sessionTokenText">-</code></p>
                                 </div>
                             </div>
 
@@ -321,7 +321,7 @@
 
                             <div class="sidebar-divider"></div>
 
-                            <div class="sidebar-block">
+                            <div id="demoSimSidebarBlock" class="sidebar-block">
                                 <div class="sidebar-label">תרחישי בדיקה להדגמה</div>
                                 <div class="stack-col">
                                     <button class="btn btn-secondary btn-sm btn-full" onclick="simulateScenario('match')">
@@ -440,7 +440,21 @@
                                     <dt>אימות רשת אוטומטי</dt>
                                     <dd><span id="wizNetworkStatus" class="tag tag-green">רשת כיתתית מאומתת</span></dd>
                                 </div>
+                                <div class="kv-row">
+                                    <dt>אימות קוד QR לסבב</dt>
+                                    <dd id="wizQrStatusCell">
+                                        <span id="wizQrStatusTag" class="tag tag-amber">נדרשת סריקת QR או הזנת קוד סבב</span>
+                                    </dd>
+                                </div>
                             </dl>
+
+                            <div id="manualQrCodeBox" class="inline-bar hidden" style="margin-top:10px;">
+                                <input id="manualQrTokenInput" type="text" placeholder="הזן קוד אימות מהמסך של המרצה (8 תווים)" class="input input-sm dir-ltr" style="max-width:260px;" />
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="applyManualQrToken()">אימות קוד סבב</button>
+                            </div>
+                            <div id="notInRosterWarning" class="inline-alert danger hidden" style="margin-top:10px;">
+                                אינך מופיע/ה ברשימת הסטודנטים של הקורס הפעיל. ניתן להשתמש בדיון, בסקרים ובסקירת מטלות, אך לדיווח נוכחות פנה/י למרצה להוספה לרשימה.
+                            </div>
 
                             <div class="step-actions">
                                 <span></span>
@@ -940,6 +954,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=13"></script>
+    <script src="/app.js?v=14"></script>
 </body>
 </html>

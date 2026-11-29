@@ -1,6 +1,6 @@
 # Testing Strategy & Class Verification Matrix (To-Do #9)
 
-This document defines the multi-layered testing strategy for the KISS Web-Based Teaching Tool, explicitly mapping every software component and low-level class from [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) to **51 reproducible automated unit, security, persistence, computer vision, and HTTP integration tests** in `tests/`.
+This document defines the multi-layered testing strategy for the KISS Web-Based Teaching Tool, explicitly mapping every software component and low-level class from [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) to **59 reproducible automated unit, security, concurrency, persistence, computer vision, and HTTP integration tests** in `tests/`.
 
 ---
 
@@ -22,7 +22,7 @@ This document defines the multi-layered testing strategy for the KISS Web-Based 
 
 ---
 
-## 2. Class-to-Test Traceability Matrix (51 Automated Tests)
+## 2. Class-to-Test Traceability Matrix (59 Automated Tests)
 
 | Component / Class (`docs/ARCHITECTURE.md`) | Key Methods Tested | Test Suite File | Automated Test Count & Specific Verification Cases |
 |---|---|---|---|
@@ -33,13 +33,16 @@ This document defines the multi-layered testing strategy for the KISS Web-Based 
 | **`AttendanceService`, `RosterService`, `EngagementService`, `SQLiteStore`** | QR binding, explicit seat guard, `.xlsx` parser, `reset_for_new_roster()`, `SQLiteStore.save_context()/load_context()` | `tests/test_sprint3_integrity.py` | **8 tests:** Stale QR rejection; explicit seat selection required; collision state persists after close; same-name distinct-ID isolation; roster switch resets photo/session; `.xlsx` Excel import; duplicate poll option `400`; full SQLite restart persistence. |
 | **`EngagementService` & `LLMService`** (`app/engagement_service.py`, `app/llm_service.py`) | `add_comment()`, `upvote_comment()`, `create_poll()`, `vote_poll()`, `summarize_transcript()`, `review_repository()` | `tests/test_engagement_and_llm.py` | **5 tests:** 0 initial likes + toggleable single like; live/offline sorting; poll vote & unvote; transcript summarization; homework deep review & peer comparison. |
 | **`LLMService` (AI Honesty & GitHub AST)** (`app/llm_service.py`) | `canonicalize_github_url()`, `_analyze_repo_payload()`, `_extractive_summarize()`, `summarize_media()` | `tests/test_sprint4_ai_honesty.py` | **7 tests:** Rejects invalid URLs (`400`); trailing-slash canonicalization; rich vs. empty repo AST score separation; photosynthesis transcript (zero OOP/Hotspot hallucination); honest Gemini failure fallback label; multimodal `.mp4` upload path. |
+| **`AttendanceService` Photo Replacement Guard** (`app/attendance_service.py`, `app/main.py`) | `record_photo_headcount(reset_session=...)`, `AttendancePhotoHandler` | `tests/test_sprint6_photo_integrity.py` | **2 tests:** Rejects photo upload with `409 Conflict` when check-ins exist (leaving session closed & uncorrupted); explicit `reset_session=True` opens a new session with fresh QR and zero orphaned seats. |
+| **Async Non-Blocking Tornado Executor** (`app/main.py`, `app/llm_service.py`) | `run_blocking()`, async `HomeworkReviewHandler` / `AttendancePhotoHandler` / `VideoSummaryHandler` | `tests/test_sprint7_async_nonblocking.py` | **2 tests:** Verifies concurrent `/api/state`, `/api/polls/vote`, and `/api/attendance/checkin` finish immediately while slow GitHub review (1.2s) or CV inference (0.8s) runs in background worker threads. |
+| **Passcode, Roster Separation, Mandatory QR & Clean Prod Mode** (`app/auth.py`, `app/main.py`) | `_valid_lecturer_passcodes()`, `require_qr_token`, `require_roster_membership`, `demo_mode=False` | `tests/test_sprint8_hardening.py` | **4 tests:** Custom `LECTURER_PASSCODE` disables all built-in codes; student login never auto-enrolls strangers into course roster (`403` on check-in); missing QR token rejected (`400`); production clean mode starts empty and disables simulations. |
 | **Tornado HTTP API Controller** (`app/main.py`) | All REST endpoints (`/api/*`) | `tests/test_api.py` | **12 tests:** End-to-end HTTP login, closed-gate enforcement, Hotspot vs. remote `403`, single-like enforcement, remote homework/comments, CSV export, lecturer passcode, cancel/revoke/manual mark, comment RBAC, poll lifecycle, summary/homework CRUD, blank photo upload guard. |
 
 ---
 
 ## 3. Running the Complete Reproducible Test Suite
 
-Run all **51 automated unit & HTTP integration tests** from the `Ex2_Teaching_Tool` root directory:
+Run all **59 automated unit & HTTP integration tests** from the `Ex2_Teaching_Tool` root directory:
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v

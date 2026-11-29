@@ -107,7 +107,11 @@ class TestSprint7AsyncNonBlockingServer(tornado.testing.AsyncHTTPTestCase):
             self.get_url("/api/attendance/checkin"),
             method="POST",
             headers=stu2_h,
-            body=json.dumps({"claimed_box_id": 3}),
+            body=json.dumps({
+                "claimed_box_id": 3,
+                "session_id": self.ctx.attendance_service.session_id,
+                "session_token": self.ctx.attendance_service.session_token,
+            }),
         )
         chk_ms = (time.perf_counter() - t_chk0) * 1000.0
 

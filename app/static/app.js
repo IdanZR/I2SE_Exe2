@@ -336,6 +336,24 @@ function selectPinFromDropdown(val) {
     }
 }
 
+function applyManualQrToken() {
+    const inp = document.getElementById("manualQrTokenInput");
+    const tok = (inp ? inp.value : "").trim().toUpperCase();
+    if (!tok) {
+        showToast("נא להזין את קוד האימות המוצג על מסך המרצה.", "error");
+        return;
+    }
+    const activeSid = currentAppState && currentAppState.attendance ? currentAppState.attendance.session_id : "";
+    qrSessionId = activeSid;
+    qrSessionToken = tok;
+    sessionStorage.setItem("smartclass_qr_session", qrSessionId);
+    sessionStorage.setItem("smartclass_qr_token", qrSessionToken);
+    if (currentAppState && currentAppState.attendance) {
+        renderAttendance(currentAppState.attendance);
+    }
+    showToast("קוד הסבב נשמר — ניתן להמשיך לבחירת מושב ואישור.");
+}
+
 function renderAttendance(att) {
     if (!att) return;
     const isLecturer = currentUser.role === "lecturer";
@@ -368,8 +386,9 @@ function renderAttendance(att) {
             selectedPinId = Number(myCheckIn.claimed_box_id);
         }
 
-        // Detect expired QR link from a previous session
+        // Detect expired or missing QR link/code
         const qrMismatch = Boolean(qrSessionId && att.session_id && qrSessionId !== att.session_id);
+        const qrMissing = Boolean(att.require_qr_token && (!qrSessionId || !qrSessionToken));
         const qrBanner = document.getElementById("qrExpiredBanner");
         if (qrBanner) {
             qrBanner.classList.toggle("hidden", !qrMismatch);
@@ -377,6 +396,27 @@ function renderAttendance(att) {
                 document.getElementById("qrExpiredBannerText").textContent =
                     `קישור ה-QR שפתחת (${qrSessionId}) שייך לסבב נוכחות קודם שפג תוקפו! יש לסרוק את קוד ה-QR החדש על המסך (${att.session_id}).`;
             }
+        }
+        const qrTag = document.getElementById("wizQrStatusTag");
+        const manualQrBox = document.getElementById("manualQrCodeBox");
+        if (qrTag && manualQrBox) {
+            if (qrMismatch) {
+                qrTag.className = "tag tag-red";
+                qrTag.textContent = `פג תוקף (${qrSessionId}) — סרוק QR חדש`;
+                manualQrBox.classList.remove("hidden");
+            } else if (qrMissing) {
+                qrTag.className = "tag tag-amber";
+                qrTag.textContent = "נדרשת סריקת QR או הזנת קוד סבב מהמסך";
+                manualQrBox.classList.remove("hidden");
+            } else {
+                qrTag.className = "tag tag-green";
+                qrTag.textContent = `מאומת לסבב ${att.session_id}`;
+                manualQrBox.classList.add("hidden");
+            }
+        }
+        const notInRosterBox = document.getElementById("notInRosterWarning");
+        if (notInRosterBox) {
+            notInRosterBox.classList.toggle("hidden", att.in_roster !== false);
         }
 
         if (!isOpen && myCheckIn) {
@@ -467,6 +507,12 @@ function renderAttendance(att) {
     document.getElementById("statValidationDetails").textContent = att.validation.details;
 
     document.getElementById("sessionIdText").textContent = att.session_id;
+    const tokEl = document.getElementById("sessionTokenText");
+    if (tokEl) tokEl.textContent = att.session_token || "-";
+    const simBlock = document.getElementById("demoSimSidebarBlock");
+    if (simBlock && currentAppState) {
+        simBlock.classList.toggle("hidden", currentAppState.demo_mode === false);
+    }
     document.getElementById("hotspotUrlText").textContent = att.qr_url;
     document.getElementById("qrSvgContainer").innerHTML = att.qr_svg;
     const qrAnchor = document.getElementById("qrLinkAnchor");

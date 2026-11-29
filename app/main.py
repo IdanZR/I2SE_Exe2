@@ -37,26 +37,38 @@ class ApplicationContext:
         initial_open: bool = False,
         allow_test_ip_headers: bool = False,
         db_path: Optional[Path] = None,
+        demo_mode: Optional[bool] = None,
+        require_qr_token: bool = True,
+        require_roster_membership: bool = True,
     ) -> None:
         self.allow_test_ip_headers = allow_test_ip_headers
+        if demo_mode is None:
+            env_demo = os.environ.get("SMARTCLASS_DEMO_MODE", "1").strip().lower()
+            self.demo_mode = env_demo not in ("0", "false", "no")
+        else:
+            self.demo_mode = bool(demo_mode)
         self.state_lock = threading.RLock()
         self.executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="smartclass-worker")
         self.store: Optional[SQLiteStore] = SQLiteStore(db_path) if db_path is not None else None
         self.session_manager = SessionManager()
         self.network_guard = NetworkGuard()
-        self.roster_service = RosterService(course_name="תכנות מונחה עצמים והנדסת תוכנה (OOP)")
+        self.roster_service = RosterService(
+            course_name="תכנות מונחה עצמים והנדסת תוכנה (OOP)" if self.demo_mode else "קורס חדש (יש להעלות רשימת סטודנטים)"
+        )
         self.headcount_service = HeadcountService()
         self.attendance_service = AttendanceService(
             roster_service=self.roster_service,
             network_guard=self.network_guard,
             initial_open=initial_open,
+            require_qr_token=require_qr_token,
+            require_roster_membership=require_roster_membership,
         )
-        self.engagement_service = EngagementService()
-        self.llm_service = LLMService()
+        self.engagement_service = EngagementService(seed_demo=self.demo_mode)
+        self.llm_service = LLMService(seed_demo=self.demo_mode)
         self.latest_raw_photo_bytes: bytes = b""
         if self.store is not None and self.store.has_persisted_state():
             self.store.load_context(self)
-        else:
+        elif self.demo_mode:
             self._load_initial_demo_assets(initial_open=initial_open)
             self.persist()
 
@@ -175,12 +187,20 @@ class UserLoginHandler(BaseAPIHandler):
     }
 
     @staticmethod
-    def _valid_lecturer_passcodes() -> set[str]:
+    def _valid_lecturer_passcodes(demo_mode: bool = True) -> set[str]:
+        """
+        Strict lecturer passcode policy:
+        - When LECTURER_PASSCODE env var is configured, ONLY that passcode is valid
+          (all built-in demo passcodes are completely disabled!).
+        - Otherwise, in demo_mode=True, only the single documented demo passcode '1234' is valid.
+        - In production mode (demo_mode=False) without LECTURER_PASSCODE, lecturer login is blocked.
+        """
         env_code = os.environ.get("LECTURER_PASSCODE", "").strip().lower()
-        codes = {"1234", "ariel", "ariel2026", "admin"}
         if env_code:
-            codes.add(env_code)
-        return codes
+            return {env_code}
+        if demo_mode:
+            return {"1234"}
+        return set()
 
     def post(self) -> None:
         body = self.get_json_body()
@@ -206,11 +226,22 @@ class UserLoginHandler(BaseAPIHandler):
 
         # Lecturer role ALWAYS requires valid lecturer passcode (prevents email impersonation!)
         if wants_lecturer or is_lecturer_email:
-            if passcode not in self._valid_lecturer_passcodes():
+            valid_codes = self._valid_lecturer_passcodes(demo_mode=self.ctx.demo_mode)
+            if not valid_codes:
                 self.write_json(
                     {
                         "ok": False,
-                        "error": "כניסת מרצה דורשת קוד אימות מרצה תקין (קוד הדגמה: 1234).",
+                        "error": "במצב ייצור יש להגדיר משתנה סביבה LECTURER_PASSCODE לפני התחברות מרצה.",
+                    },
+                    status=401,
+                )
+                return
+            if passcode not in valid_codes:
+                hint = " (קוד הדגמה: 1234)" if (self.ctx.demo_mode and not os.environ.get("LECTURER_PASSCODE", "").strip()) else ""
+                self.write_json(
+                    {
+                        "ok": False,
+                        "error": f"כניסת מרצה דורשת קוד אימות מרצה תקין{hint}.",
                     },
                     status=401,
                 )
@@ -222,6 +253,7 @@ class UserLoginHandler(BaseAPIHandler):
                 email=email,
                 role="lecturer",
                 title="מרצה הקורס",
+                in_roster=True,
             )
             self.set_cookie(
                 self.SESSION_COOKIE_NAME,
@@ -237,27 +269,28 @@ class UserLoginHandler(BaseAPIHandler):
             })
             return
 
-        # Student login — bind to roster profile (email first, then name; never overwrite same-name peer)
+        # Student login — decoupled from course roster (NEVER silently enrolls strangers into the official roster!)
         student_rec = self.ctx.roster_service.find_student(email=email, name=full_name)
-        if student_rec is None or (
-            student_rec.email and student_rec.email.strip().lower() != email
-        ):
-            student_rec = self.ctx.roster_service.add_student(
-                name=full_name, group="קבוצה א", email=email
-            )
-            self.ctx.persist()
-        elif not student_rec.email:
-            student_rec.email = email
-            self.ctx.persist()
+        matched_in_roster = False
+        if student_rec is not None:
+            if not student_rec.email or student_rec.email.strip().lower() == email:
+                matched_in_roster = True
+            else:
+                student_rec = None
 
         session = self.ctx.session_manager.create_session(
             first_name=first_name,
             last_name=last_name,
             email=email,
             role="student",
-            student_id=student_rec.student_id,
-            group=student_rec.group,
-            title=f"סטודנט/ית ({student_rec.group})",
+            student_id=student_rec.student_id if student_rec else "",
+            group=student_rec.group if student_rec else "לא רשום ברשימת הקורס",
+            title=(
+                f"סטודנט/ית ({student_rec.group})"
+                if student_rec
+                else "סטודנט/ית (חשבון אורח — לא ברשימת הקורס)"
+            ),
+            in_roster=matched_in_roster,
         )
         self.set_cookie(
             self.SESSION_COOKIE_NAME,
@@ -300,7 +333,8 @@ class LecturerAuthHandler(BaseAPIHandler):
     def post(self) -> None:
         body = self.get_json_body()
         code = str(body.get("passcode", "")).strip().lower()
-        if code in UserLoginHandler._valid_lecturer_passcodes():
+        valid_codes = UserLoginHandler._valid_lecturer_passcodes(demo_mode=self.ctx.demo_mode)
+        if valid_codes and code in valid_codes:
             session = self.ctx.session_manager.create_session(
                 first_name='ד"ר בועז',
                 last_name="בן-משה",
@@ -376,6 +410,7 @@ class StateHandler(BaseAPIHandler):
             )
 
         self.write_json({
+            "demo_mode": self.ctx.demo_mode,
             "client_ip": client_ip,
             "is_classroom_network": self.ctx.network_guard.is_classroom_network(client_ip),
             "attendance": attendance_payload,
@@ -690,6 +725,15 @@ class AttendanceCheckInHandler(BaseAPIHandler):
                 },
                 status=403,
             )
+        except PermissionError as perm_err:
+            self.write_json(
+                {
+                    "ok": False,
+                    "not_in_roster": True,
+                    "error": str(perm_err),
+                },
+                status=403,
+            )
         except Exception as exc:
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
@@ -762,6 +806,12 @@ class AttendanceSimulateHandler(BaseAPIHandler):
     def post(self) -> None:
         if self.require_lecturer() is None:
             return
+        if not self.ctx.demo_mode:
+            self.write_json(
+                {"ok": False, "error": "הדמיות נוכחות מושבתות במצב ייצור (SMARTCLASS_DEMO_MODE=0)."},
+                status=403,
+            )
+            return
         body = self.get_json_body()
         scenario = body.get("scenario", "match")
         roster = self.ctx.roster_service.get_roster()
@@ -775,6 +825,8 @@ class AttendanceSimulateHandler(BaseAPIHandler):
 
         self.ctx.attendance_service.set_session_open(True)
         self.ctx.attendance_service.check_ins.clear()
+        active_sid = self.ctx.attendance_service.session_id
+        active_tok = self.ctx.attendance_service.session_token
         if scenario == "match":
             for idx, student in enumerate(roster[:target_count], start=1):
                 self.ctx.attendance_service.check_in(
@@ -784,6 +836,8 @@ class AttendanceSimulateHandler(BaseAPIHandler):
                     network_mode="hotspot",
                     student_email=student.email,
                     student_id=student.student_id,
+                    session_id=active_sid,
+                    session_token=active_tok,
                 )
         elif scenario == "collision":
             for idx, student in enumerate(roster[: min(6, len(roster))], start=1):
@@ -795,6 +849,8 @@ class AttendanceSimulateHandler(BaseAPIHandler):
                     network_mode="hotspot",
                     student_email=student.email,
                     student_id=student.student_id,
+                    session_id=active_sid,
+                    session_token=active_tok,
                 )
         self.ctx.persist()
         self.write_json({

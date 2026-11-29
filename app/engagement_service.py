@@ -40,10 +40,11 @@ class EngagementService:
         },
     }
 
-    def __init__(self) -> None:
+    def __init__(self, seed_demo: bool = True) -> None:
         self._comments: Dict[str, CommentItem] = {}
         self._polls: Dict[str, Poll] = {}
-        self._seed_initial_data()
+        if seed_demo:
+            self._seed_initial_data()
 
     def _seed_initial_data(self) -> None:
         c1 = CommentItem(

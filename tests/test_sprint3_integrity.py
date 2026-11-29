@@ -147,12 +147,24 @@ class TestSprint3IntegrityAndPersistence(tornado.testing.AsyncHTTPTestCase):
         _, _, s2_h = self._login("נועה", "לוי", "noa@ariel.ac.il")
 
         self.fetch("/api/attendance/toggle", method="POST", headers=lec_h, body=json.dumps({"is_open": True}))
+        sid = self.ctx.attendance_service.session_id
+        tok = self.ctx.attendance_service.session_token
         self.assertEqual(
-            self.fetch("/api/attendance/checkin", method="POST", headers=s1_h, body=json.dumps({"claimed_box_id": 2})).code,
+            self.fetch(
+                "/api/attendance/checkin",
+                method="POST",
+                headers=s1_h,
+                body=json.dumps({"claimed_box_id": 2, "session_id": sid, "session_token": tok}),
+            ).code,
             200,
         )
         self.assertEqual(
-            self.fetch("/api/attendance/checkin", method="POST", headers=s2_h, body=json.dumps({"claimed_box_id": 2})).code,
+            self.fetch(
+                "/api/attendance/checkin",
+                method="POST",
+                headers=s2_h,
+                body=json.dumps({"claimed_box_id": 2, "session_id": sid, "session_token": tok}),
+            ).code,
             200,
         )
 
@@ -194,13 +206,25 @@ class TestSprint3IntegrityAndPersistence(tornado.testing.AsyncHTTPTestCase):
 
         _, _, d1_h = self._login("דניאל", "כהן", "d1@ariel.ac.il")
         _, _, d2_h = self._login("דניאל", "כהן", "d2@ariel.ac.il")
+        sid = self.ctx.attendance_service.session_id
+        tok = self.ctx.attendance_service.session_token
 
         self.assertEqual(
-            self.fetch("/api/attendance/checkin", method="POST", headers=d1_h, body=json.dumps({"claimed_box_id": 1})).code,
+            self.fetch(
+                "/api/attendance/checkin",
+                method="POST",
+                headers=d1_h,
+                body=json.dumps({"claimed_box_id": 1, "session_id": sid, "session_token": tok}),
+            ).code,
             200,
         )
         self.assertEqual(
-            self.fetch("/api/attendance/checkin", method="POST", headers=d2_h, body=json.dumps({"claimed_box_id": 2})).code,
+            self.fetch(
+                "/api/attendance/checkin",
+                method="POST",
+                headers=d2_h,
+                body=json.dumps({"claimed_box_id": 2, "session_id": sid, "session_token": tok}),
+            ).code,
             200,
         )
 
@@ -215,7 +239,13 @@ class TestSprint3IntegrityAndPersistence(tornado.testing.AsyncHTTPTestCase):
 
         self.fetch("/api/attendance/toggle", method="POST", headers=lec_h, body=json.dumps({"is_open": True}))
         old_sid = self.ctx.attendance_service.session_id
-        self.fetch("/api/attendance/checkin", method="POST", headers=stu_h, body=json.dumps({"claimed_box_id": 1}))
+        old_tok = self.ctx.attendance_service.session_token
+        self.fetch(
+            "/api/attendance/checkin",
+            method="POST",
+            headers=stu_h,
+            body=json.dumps({"claimed_box_id": 1, "session_id": old_sid, "session_token": old_tok}),
+        )
 
         # Switch from 36-student OOP roster to 10-student Algorithms roster
         r_sw = self.fetch(
@@ -290,6 +320,8 @@ class TestSQLitePersistenceAcrossRestart(unittest.TestCase):
                 student_email="maya@ariel.ac.il",
                 client_ip="192.168.137.55",
                 claimed_box_id=1,
+                session_id=ctx1.attendance_service.session_id,
+                session_token=ctx1.attendance_service.session_token,
             )
             ctx1.engagement_service.add_comment(
                 author="מאיה שפירא",

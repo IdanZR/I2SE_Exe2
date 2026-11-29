@@ -9,7 +9,7 @@ from typing import Dict, Optional
 
 @dataclass
 class UserSession:
-    """Server-authoritative authenticated user session."""
+    """Server-authoritative authenticated user session (decoupled from course roster membership)."""
 
     token: str
     first_name: str
@@ -20,8 +20,9 @@ class UserSession:
     student_id: str = ""
     group: str = ""
     title: str = ""
+    in_roster: bool = False
 
-    def to_public_dict(self) -> Dict[str, str]:
+    def to_public_dict(self) -> Dict[str, object]:
         data = asdict(self)
         data.pop("token", None)
         return data
@@ -42,6 +43,7 @@ class SessionManager:
         student_id: str = "",
         group: str = "",
         title: str = "",
+        in_roster: bool = False,
     ) -> UserSession:
         token = secrets.token_urlsafe(32)
         full_name = f"{first_name} {last_name}".strip()
@@ -55,6 +57,7 @@ class SessionManager:
             student_id=student_id,
             group=group,
             title=title,
+            in_roster=bool(in_roster),
         )
         self._sessions[token] = session
         return session

@@ -95,13 +95,19 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
         )
         self.assertEqual(resp_open.code, 200)
 
-        # 1. Student in class on Hotspot IP (192.168.137.42) succeeds
+        # 1. Student in class on Hotspot IP (192.168.137.42) with active QR succeeds
         h_hotspot = {**idan_h, "X-Simulated-IP": "192.168.137.42"}
+        active_sid = self.ctx.attendance_service.session_id
+        active_tok = self.ctx.attendance_service.session_token
         resp_ok = self.fetch(
             "/api/attendance/checkin",
             method="POST",
             headers=h_hotspot,
-            body=json.dumps({"claimed_box_id": 1}),
+            body=json.dumps({
+                "claimed_box_id": 1,
+                "session_id": active_sid,
+                "session_token": active_tok,
+            }),
         )
         self.assertEqual(resp_ok.code, 200)
         data_ok = json.loads(resp_ok.body.decode("utf-8"))
@@ -114,7 +120,11 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
             "/api/attendance/checkin",
             method="POST",
             headers=h_remote,
-            body=json.dumps({"claimed_box_id": 2}),
+            body=json.dumps({
+                "claimed_box_id": 2,
+                "session_id": active_sid,
+                "session_token": active_tok,
+            }),
         )
         self.assertEqual(resp_blocked.code, 403)
         data_blocked = json.loads(resp_blocked.body.decode("utf-8"))
@@ -196,7 +206,11 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
             "/api/attendance/checkin",
             method="POST",
             headers=stu_h,
-            body=json.dumps({"claimed_box_id": 1}),
+            body=json.dumps({
+                "claimed_box_id": 1,
+                "session_id": self.ctx.attendance_service.session_id,
+                "session_token": self.ctx.attendance_service.session_token,
+            }),
         )
         self.assertEqual(r_chk.code, 200)
         r_cancel = self.fetch(

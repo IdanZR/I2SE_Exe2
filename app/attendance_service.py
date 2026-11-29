@@ -34,9 +34,13 @@ class AttendanceService:
         roster_service: RosterService,
         network_guard: Optional[NetworkGuard] = None,
         initial_open: bool = True,
+        require_qr_token: bool = False,
+        require_roster_membership: bool = True,
     ) -> None:
         self.roster_service = roster_service
         self.network_guard = network_guard or NetworkGuard()
+        self.require_qr_token: bool = bool(require_qr_token)
+        self.require_roster_membership: bool = bool(require_roster_membership)
         self.session_id: str = "SES-" + uuid.uuid4().hex[:6].upper()
         self.session_token: str = uuid.uuid4().hex[:8].upper()
         self.is_open: bool = initial_open
@@ -169,11 +173,15 @@ class AttendanceService:
 
         clean_sid = (session_id or "").strip()
         clean_tok = (session_token or "").strip()
+        if self.require_qr_token and (not clean_sid or not clean_tok):
+            raise ValueError(
+                "נדרשת סריקת קוד ה-QR של הסבב הפעיל (או הזנת קוד האימות מהמסך של המרצה) כדי לדווח נוכחות."
+            )
         if clean_sid and clean_sid != self.session_id:
             raise ValueError(
                 f"קישור ה-QR ({clean_sid}) שייך לסבב נוכחות קודם שפג תוקפו! יש לסרוק את קוד ה-QR החדש ({self.session_id})."
             )
-        if clean_tok and clean_tok != self.session_token:
+        if clean_tok and clean_tok.upper() != self.session_token.upper():
             raise ValueError(
                 "אסימון ה-QR אינו תואם לסבב הנוכחות הפעיל! יש לסרוק מחדש את הקוד על המסך."
             )
@@ -206,11 +214,16 @@ class AttendanceService:
         else:
             claimed_box_id = None
 
-        # Resolve student strictly by student_id -> email -> name (never overwrite same-name peers!)
+        # Resolve student strictly against the official course roster (never silently enroll strangers!)
         student_rec = self.roster_service.find_student(
             student_id=student_id, email=student_email, name=clean_name
         )
         if student_rec is None:
+            if self.require_roster_membership:
+                raise PermissionError(
+                    "אינך מופיע/ה ברשימת הסטודנטים של הקורס הפעיל. "
+                    "פנה/י למרצה להוספה לרשימת הקורס או לסימון נוכחות ידני."
+                )
             student_rec = self.roster_service.add_student(
                 name=clean_name,
                 student_id=student_id or None,
@@ -542,10 +555,16 @@ class AttendanceService:
             else ""
         )
 
+        roster_rec = self.roster_service.find_student(
+            student_id=student_id, email=student_email, name=student_name
+        )
+
         return {
             "course_name": self.roster_service.course_name,
             "session_id": self.session_id,
             "is_open": self.is_open,
+            "require_qr_token": self.require_qr_token,
+            "in_roster": roster_rec is not None,
             "photo_headcount": self.photo_headcount if self.is_open else None,
             "photo_version": self.photo_version if self.is_open else 0,
             "photo_url": photo_url,

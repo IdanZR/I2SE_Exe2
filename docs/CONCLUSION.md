@@ -18,8 +18,9 @@ We designed, documented, verified, and composed a unified **KISS Web-Based Teach
 4. **Honest Input-Grounded Summaries & Real GitHub Code Review (Features 4 & 5):**
    - Lecture summarization supports `.txt`/`.vtt`/`.srt` transcripts (pure TF-Salience extractive NLP fallback + Gemini 2.5 Flash API with honest `engine_used` reporting) and direct `.mp4`/`.webm`/`.mp3`/`.wav` upload via Gemini multimodal API.
    - Homework review strictly validates and canonicalizes `https://github.com/<owner>/<repo>` URLs, fetches real repository trees and raw files via GitHub REST API, parses Python AST / multi-language metrics, reports exact `files_inspected` and `analysis_engine`, and benchmarks cohorts side-by-side.
-5. **Reproducible Verification:**
-   - All **51 automated unit, security, CV, persistence, and HTTP integration tests** in `tests/` pass via a single command (`python -m unittest discover -s tests -p "test_*.py" -v`), with frontend syntax verified via `node --check app/static/app.js`.
+5. **Reproducible Verification & Non-Blocking Concurrency:**
+   - All slow I/O and CPU operations (GitHub parallel downloads, Gemini API, OpenCV YuNet) run off Tornado's event loop via `ThreadPoolExecutor`, keeping classroom `/api/state`, attendance check-ins, and live polls responsive in real time; photo replacement over existing check-ins requires explicit `reset_session` confirmation (`409 Conflict` guard); custom `LECTURER_PASSCODE` exclusively disables demo codes; and `SMARTCLASS_DEMO_MODE=0` enables a clean production start.
+   - All **59 automated unit, security, CV, async concurrency, persistence, and HTTP integration tests** in `tests/` pass via a single command (`python -m unittest discover -s tests -p "test_*.py" -v`), with frontend syntax verified via `node --check app/static/app.js`.
 
 ---
 
