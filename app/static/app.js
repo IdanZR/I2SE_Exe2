@@ -962,23 +962,52 @@ async function addDynamicStudent() {
 async function uploadClassroomPhoto(event) {
     const file = event.target.files[0];
     if (!file) return;
-    const formData = new FormData();
-    formData.append("photo", file);
-    const headers = sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
-    const res = await fetch("/api/attendance/photo", { method: "POST", headers, body: formData });
-    const data = await res.json();
-    if (data.ok) {
-        currentAppState.attendance = data.attendance;
-        renderAttendance(data.attendance);
-        showToast(
-            data.photo_headcount > 0
-                ? `התמונה עובדה (${data.photo_headcount} סטודנטים זוהו) ורישום הנוכחות נפתח.`
-                : "לא זוהו סטודנטים בתמונה (0) — הסשן נותר סגור.",
-            data.photo_headcount > 0 ? "success" : "error"
-        );
-    } else {
-        showToast(data.error || "שגיאה בעיבוד התמונה", "error");
+
+    const sendPhoto = async (resetSession) => {
+        const formData = new FormData();
+        formData.append("photo", file);
+        if (resetSession) {
+            formData.append("reset_session", "true");
+        }
+        const headers = sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
+        const res = await fetch("/api/attendance/photo", { method: "POST", headers, body: formData });
+        const data = await res.json();
+        return { res, data };
+    };
+
+    try {
+        let { res, data } = await sendPhoto(false);
+        if (res.status === 409 && data.requires_reset) {
+            const confirmed = confirm(
+                `קיימים כבר ${data.existing_checkins} דיווחי נוכחות בסבב הנוכחי (${data.session_id}).\n` +
+                "החלפת תמונת הכיתה תפתח סבב חדש, תאפס את הדיווחים ושיוכי המושבים ותנפיק קוד QR חדש.\n\n" +
+                "להמשיך ולאפס את הסבב?"
+            );
+            if (!confirmed) {
+                showToast("החלפת התמונה בוטלה — דיווחי הסבב הקיים נשמרו ללא שינוי.");
+                event.target.value = "";
+                return;
+            }
+            ({ res, data } = await sendPhoto(true));
+        }
+
+        if (data.ok) {
+            currentAppState.attendance = data.attendance;
+            renderAttendance(data.attendance);
+            const resetNote = data.session_reset ? " (נפתח סבב חדש והדיווחים הקודמים אופסו)" : "";
+            showToast(
+                data.photo_headcount > 0
+                    ? `התמונה עובדה (${data.photo_headcount} סטודנטים זוהו) ורישום הנוכחות נפתח${resetNote}.`
+                    : `לא זוהו סטודנטים בתמונה (0) — הסשן נותר סגור${resetNote}.`,
+                data.photo_headcount > 0 ? "success" : "error"
+            );
+        } else {
+            showToast(data.error || "שגיאה בעיבוד התמונה", "error");
+        }
+    } catch (err) {
+        showToast("שגיאת תקשורת בעת העלאת תמונת הכיתה", "error");
     }
+    event.target.value = "";
 }
 
 // =====================================================================

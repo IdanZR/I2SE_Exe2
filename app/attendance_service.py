@@ -14,6 +14,10 @@ from app.qr_encoder import generate_qr_svg
 from app.roster_service import RosterService
 
 
+class PhotoReplaceConflictError(ValueError):
+    """Raised when replacing the classroom photo while check-ins exist without explicit session reset."""
+
+
 class AttendanceService:
     """
     Coordinates classroom attendance:
@@ -87,8 +91,26 @@ class AttendanceService:
         boxes: List[BoundingBox],
         annotated_b64: str = "",
         auto_open: bool = True,
+        reset_session: bool = False,
     ) -> Dict[str, Any]:
-        """Store the AI headcount and numbered bounding boxes from the classroom photo."""
+        """
+        Store the AI headcount and numbered bounding boxes from the classroom photo.
+        If check-ins already exist in the current session, replacing the photo is rejected
+        unless reset_session=True (which clears check-ins, rotates QR session_id/session_token,
+        and prevents orphaned seat claims referencing non-existent seat boxes).
+        """
+        if len(self.check_ins) > 0:
+            if not reset_session:
+                raise PhotoReplaceConflictError(
+                    f"קיימים כבר {len(self.check_ins)} דיווחי נוכחות בסבב הנוכחי ({self.session_id}). "
+                    "החלפת תמונת הכיתה מחייבת פתיחת סבב חדש ואיפוס שיוכי המושבים."
+                )
+            self.check_ins.clear()
+            self.unverified_ip_attempts = 0
+            self.session_id = "SES-" + uuid.uuid4().hex[:6].upper()
+            self.session_token = uuid.uuid4().hex[:8].upper()
+            self.created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
         self.photo_headcount = max(0, int(count))
         self.detected_boxes = list(boxes)
         self.annotated_photo_b64 = annotated_b64
@@ -301,7 +323,11 @@ class AttendanceService:
 
         collisions: List[str] = []
         for box_id, names in sorted(box_owners.items()):
-            if len(names) > 1:
+            if photo_count > 0 and (box_id < 1 or box_id > photo_count):
+                collisions.append(
+                    f"מושב #{box_id} אינו קיים בתמונה הנוכחית (טווח 1..{photo_count}): {', '.join(names)}"
+                )
+            elif len(names) > 1:
                 collisions.append(
                     f"התנגשות על מושב #{box_id} בתמונה בין: {', '.join(names)}"
                 )

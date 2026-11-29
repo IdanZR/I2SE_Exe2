@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 import tornado.ioloop
 import tornado.web
 
-from app.attendance_service import AttendanceService
+from app.attendance_service import AttendanceService, PhotoReplaceConflictError
 from app.auth import SessionManager, UserSession
 from app.engagement_service import EngagementService
 from app.headcount_service import HeadcountService
@@ -548,10 +548,14 @@ class AttendancePhotoHandler(BaseAPIHandler):
             return
         try:
             image_bytes: Optional[bytes] = None
+            reset_session = False
             if "photo" in self.request.files and self.request.files["photo"]:
                 image_bytes = self.request.files["photo"][0]["body"]
+                reset_flag = self.get_body_argument("reset_session", default="").strip().lower()
+                reset_session = reset_flag in ("1", "true", "yes")
             else:
                 body = self.get_json_body()
+                reset_session = bool(body.get("reset_session", False))
                 if body.get("use_demo_photo"):
                     image_bytes = (DATA_DIR / "classroom_photo.jpg").read_bytes()
                 elif body.get("image_b64"):
@@ -560,6 +564,24 @@ class AttendancePhotoHandler(BaseAPIHandler):
             if not image_bytes:
                 raise ValueError("לא נבחרה תמונת כיתה להעלאה.")
 
+            existing_count = len(self.ctx.attendance_service.check_ins)
+            if existing_count > 0 and not reset_session:
+                self.write_json(
+                    {
+                        "ok": False,
+                        "requires_reset": True,
+                        "existing_checkins": existing_count,
+                        "session_id": self.ctx.attendance_service.session_id,
+                        "error": (
+                            f"קיימים כבר {existing_count} דיווחי נוכחות בסבב הנוכחי "
+                            f"({self.ctx.attendance_service.session_id}). "
+                            "החלפת תמונת הכיתה מחייבת פתיחת סבב חדש ואיפוס שיוכי המושבים."
+                        ),
+                    },
+                    status=409,
+                )
+                return
+
             count, boxes, _ = self.ctx.headcount_service.detect_and_annotate(image_bytes)
             self.ctx.latest_raw_photo_bytes = image_bytes
             state = self.ctx.attendance_service.record_photo_headcount(
@@ -567,9 +589,26 @@ class AttendancePhotoHandler(BaseAPIHandler):
                 boxes=boxes,
                 annotated_b64="",
                 auto_open=(count > 0),
+                reset_session=reset_session,
             )
             self.ctx.persist()
-            self.write_json({"ok": True, "photo_headcount": count, "attendance": state})
+            self.write_json({
+                "ok": True,
+                "photo_headcount": count,
+                "session_reset": bool(existing_count > 0 and reset_session),
+                "attendance": state,
+            })
+        except PhotoReplaceConflictError as conflict_err:
+            self.write_json(
+                {
+                    "ok": False,
+                    "requires_reset": True,
+                    "existing_checkins": len(self.ctx.attendance_service.check_ins),
+                    "session_id": self.ctx.attendance_service.session_id,
+                    "error": str(conflict_err),
+                },
+                status=409,
+            )
         except Exception as exc:
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
