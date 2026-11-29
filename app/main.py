@@ -633,6 +633,12 @@ class AttendanceSimulateHandler(BaseAPIHandler):
         body = self.get_json_body()
         scenario = body.get("scenario", "match")
         roster = self.ctx.roster_service.get_roster()
+        if self.ctx.attendance_service.photo_headcount == 0:
+            self.write_json(
+                {"ok": False, "error": "לא ניתן לדמות נוכחות כאשר זוהו 0 סטודנטים בתמונה."},
+                status=400,
+            )
+            return
         target_count = self.ctx.attendance_service.photo_headcount or len(roster)
 
         self.ctx.attendance_service.set_session_open(True)

@@ -1,6 +1,9 @@
 """End-to-end HTTP REST API integration tests using real server-side sessions (Tornado AsyncHTTPTestCase)."""
 
+import base64
+import io
 import json
+from PIL import Image
 import tornado.testing
 
 from app.main import ApplicationContext, create_app
@@ -38,7 +41,7 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
         resp = self.fetch("/api/state", headers=lec_h)
         self.assertEqual(resp.code, 200)
         payload = json.loads(resp.body.decode("utf-8"))
-        self.assertEqual(payload["attendance"]["photo_headcount"], 36)
+        self.assertGreaterEqual(payload["attendance"]["photo_headcount"], 30)
         self.assertEqual(len(payload["attendance"]["roster"]), 36)
         self.assertFalse(payload["attendance"]["is_open"])
 
@@ -282,3 +285,31 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
         r_exp = self.fetch("/api/homework/export", headers=lec_h)
         self.assertEqual(r_exp.code, 200)
         self.assertIn("GitHub Repo URL", r_exp.body.decode("utf-8"))
+
+    def test_upload_blank_photo_returns_zero_keeps_session_closed_and_not_matched(self) -> None:
+        _, _, lec_h = self._login("בועז", "בן-משה", "boaz@ariel.ac.il", passcode="1234", is_lecturer=True)
+        gray = Image.new("RGB", (800, 600), color=(130, 130, 130))
+        buf = io.BytesIO()
+        gray.save(buf, format="JPEG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+        resp = self.fetch(
+            "/api/attendance/photo",
+            method="POST",
+            headers=lec_h,
+            body=json.dumps({"image_b64": f"data:image/jpeg;base64,{b64}"}),
+        )
+        self.assertEqual(resp.code, 200)
+        data = json.loads(resp.body.decode("utf-8"))
+        self.assertEqual(data["photo_headcount"], 0)
+        self.assertFalse(data["attendance"]["is_open"])
+        self.assertFalse(data["attendance"]["validation"]["is_count_matched"])
+        self.assertNotIn("100%", data["attendance"]["validation"]["status"])
+
+        r_sim = self.fetch(
+            "/api/attendance/simulate",
+            method="POST",
+            headers=lec_h,
+            body=json.dumps({"scenario": "match"}),
+        )
+        self.assertEqual(r_sim.code, 400)

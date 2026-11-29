@@ -703,12 +703,16 @@ async function simulateScenario(scenario) {
     if (data.ok) {
         currentAppState.attendance = data.attendance;
         renderAttendance(data.attendance);
+        const matched = data.attendance.validation ? data.attendance.validation.reported_count : 0;
+        const counted = data.attendance.photo_headcount || matched;
         showToast(
             scenario === "match"
-                ? "בוצעה הדמיית התאמה מלאה (36/36 סטודנטים)."
+                ? `בוצעה הדמיית התאמה מלאה (${matched}/${counted} סטודנטים).`
                 : "בוצעה הדמיית התנגשות על מושב #5.",
             scenario === "match" ? "success" : "error"
         );
+    } else {
+        showToast(data.error || "לא ניתן להריץ הדמיה", "error");
     }
 }
 
@@ -799,8 +803,9 @@ async function uploadClassroomPhoto(event) {
         renderAttendance(data.attendance);
         showToast(
             data.photo_headcount > 0
-                ? `התמונה עובדה (${data.photo_headcount} זוהו) ורישום הנוכחות נפתח.`
-                : "לא זוהו סטודנטים בתמונה — הסשן נותר סגור."
+                ? `התמונה עובדה (${data.photo_headcount} סטודנטים זוהו) ורישום הנוכחות נפתח.`
+                : "לא זוהו סטודנטים בתמונה (0) — הסשן נותר סגור.",
+            data.photo_headcount > 0 ? "success" : "error"
         );
     } else {
         showToast(data.error || "שגיאה בעיבוד התמונה", "error");

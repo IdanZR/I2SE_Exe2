@@ -74,7 +74,10 @@ class AttendanceService:
         self.detected_boxes = list(boxes)
         self.annotated_photo_b64 = annotated_b64
         self.photo_version += 1
-        if auto_open:
+        if self.photo_headcount == 0:
+            # Never auto-open or keep open a session when zero students were detected
+            self.is_open = False
+        elif auto_open:
             self.is_open = True
         return self.get_session_state()
 
@@ -226,7 +229,22 @@ class AttendanceService:
                 details="העלה תמונת כיתה בזמן אמת ופתח את הסשן כדי לאפשר לסטודנטים לסמן נוכחות.",
             )
 
-        is_matched = (reported_count == photo_count) and (len(collisions) == 0)
+        if photo_count == 0:
+            return ValidationReport(
+                roster_count=roster_count,
+                reported_count=reported_count,
+                photo_headcount=0,
+                is_count_matched=False,
+                seat_collisions=collisions,
+                unverified_ip_attempts=self.unverified_ip_attempts,
+                status="לא זוהו סטודנטים בתמונה (0 ראשים)",
+                details=(
+                    "גלאי הראשים (OpenCV YuNet) לא זיהה סטודנטים בתמונה שהועלתה (0). "
+                    "סבב הנוכחות לא נפתח ולא מאומת — יש לצלם/להעלות תמונת כיתה תקינה."
+                ),
+            )
+
+        is_matched = (photo_count > 0) and (reported_count == photo_count) and (len(collisions) == 0)
         if is_matched:
             status = "מאומת ב-100% (Verified Match)"
             details = (
