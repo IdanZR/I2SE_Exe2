@@ -1,6 +1,7 @@
 // I2SE Ex2 — Ariel University Academic Teaching Portal (Full Domain Logic & RBAC Client)
 
 let currentUser = null;
+let sessionToken = "";
 let currentAppState = null;
 let loginMode = "student";
 let pinsVisible = true;
@@ -20,26 +21,36 @@ let homeworkSearchQuery = "";
 let qrHostOverride = "";
 let pollTimer = null;
 
-document.addEventListener("DOMContentLoaded", () => {
-    const saved = sessionStorage.getItem("smartclass_user");
-    if (saved) {
-        try {
-            currentUser = JSON.parse(saved);
-            enterPortal();
-            return;
-        } catch (e) {
-            sessionStorage.removeItem("smartclass_user");
-        }
+document.addEventListener("DOMContentLoaded", async () => {
+    const savedToken = sessionStorage.getItem("smartclass_token") || "";
+    if (savedToken) {
+        sessionToken = savedToken;
     }
+    try {
+        const res = await fetch("/api/auth/me", {
+            headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {},
+        });
+        if (res.ok) {
+            const data = await res.json();
+            if (data.ok && data.user) {
+                currentUser = data.user;
+                enterPortal();
+                return;
+            }
+        }
+    } catch (e) {
+        // Not logged in yet
+    }
+    sessionStorage.removeItem("smartclass_token");
+    sessionToken = "";
 });
 
 function authHeaders(extra = {}) {
-    return {
-        "Content-Type": "application/json",
-        "X-User-Email": currentUser ? currentUser.email : "",
-        "X-User-Role": currentUser ? currentUser.role : "student",
-        ...extra,
-    };
+    const headers = { "Content-Type": "application/json", ...extra };
+    if (sessionToken) {
+        headers["Authorization"] = `Bearer ${sessionToken}`;
+    }
+    return headers;
 }
 
 function showToast(message, type = "success") {
@@ -113,7 +124,10 @@ async function handleLoginSubmit(event) {
             return;
         }
         currentUser = data.user;
-        sessionStorage.setItem("smartclass_user", JSON.stringify(currentUser));
+        sessionToken = data.session_token || "";
+        if (sessionToken) {
+            sessionStorage.setItem("smartclass_token", sessionToken);
+        }
         enterPortal();
     } catch (err) {
         errBox.textContent = "שגיאת תקשורת מול השרת";
@@ -146,9 +160,13 @@ function enterPortal() {
     pollTimer = setInterval(refreshState, 4000);
 }
 
-function handleLogout() {
+async function handleLogout() {
+    try {
+        await fetch("/api/auth/logout", { method: "POST", headers: authHeaders() });
+    } catch (e) {}
     currentUser = null;
-    sessionStorage.removeItem("smartclass_user");
+    sessionToken = "";
+    sessionStorage.removeItem("smartclass_token");
     if (pollTimer) clearInterval(pollTimer);
     document.getElementById("appShell").classList.add("hidden");
     document.getElementById("loginScreen").classList.remove("hidden");
@@ -191,18 +209,19 @@ function switchLecturerSubView(view) {
 
 async function refreshState() {
     if (!currentUser) return;
-    // Skip re-rendering DOM while an inline edit box is actively open to preserve typing focus
     if (editingCommentId || editingSummaryId || openReplyCommentId) return;
 
     try {
-        const q = new URLSearchParams({
-            viewer_email: currentUser.email,
-            viewer_role: currentUser.role,
-        });
+        const q = new URLSearchParams();
         if (qrHostOverride) q.set("qr_host", qrHostOverride);
-        const res = await fetch(`/api/state?${q.toString()}`, {
+        const queryStr = q.toString() ? `?${q.toString()}` : "";
+        const res = await fetch(`/api/state${queryStr}`, {
             headers: authHeaders(),
         });
+        if (res.status === 401) {
+            handleLogout();
+            return;
+        }
         const data = await res.json();
         currentAppState = data;
         updatePassiveNetworkDisplay(data.is_classroom_network, data.client_ip);
@@ -274,33 +293,73 @@ function renderAttendance(att) {
     document.getElementById("navCourseSubtitle").textContent = att.course_name;
     document.getElementById("wizCourseName").textContent = att.course_name;
 
+    const stuImg = document.getElementById("studentPhotoImg");
+    const lecImg = document.getElementById("lecturerPhotoImg");
+    const photoUrl = att.photo_url || "";
+
+    if (!isLecturer) {
+        // Privacy-preserving student projection (no full roster or other students' PII)
+        const myCheckIn = att.my_check_in || null;
+        const myCollision = Boolean(att.my_collision);
+        const closedCard = document.getElementById("studentClosedGateCard");
+        const wizardCard = document.getElementById("studentWizardCard");
+        closedCard.classList.toggle("hidden", isOpen);
+        wizardCard.classList.toggle("hidden", !isOpen);
+
+        if (!isOpen && myCheckIn) {
+            if (myCollision) {
+                closedCard.querySelector("h2").textContent = "סבב הנוכחות נסגר — קיימת התנגשות מושב לבדיקת מרצה";
+                closedCard.querySelector("p").textContent =
+                    `מושב #${myCheckIn.claimed_box_id} סומן ע"י יותר מסטודנט אחד. הנוכחות ממתינה לאימות המרצה.`;
+            } else {
+                closedCard.querySelector("h2").textContent = "סבב הנוכחות נסגר — נוכחותך מאושרת";
+                closedCard.querySelector("p").textContent =
+                    `דיווח הנוכחות שלך נקלט ואומת במושב #${myCheckIn.claimed_box_id || "-"} (${myCheckIn.timestamp}).`;
+            }
+        } else if (!isOpen) {
+            closedCard.querySelector("h2").textContent = 'ממתין לפתיחת רישום הנוכחות ע"י המרצה';
+            closedCard.querySelector("p").textContent =
+                "רישום הנוכחות נפתח בזמן אמת במהלך ההרצאה לאחר העלאת תמונת הכיתה. הדף מתעדכן אוטומטית.";
+        }
+
+        if (photoUrl && stuImg.getAttribute("data-src") !== photoUrl) {
+            stuImg.setAttribute("data-src", photoUrl);
+            stuImg.onload = () => updateSelectedBoxUI();
+            stuImg.src = photoUrl;
+        }
+
+        document.getElementById("step3DoneNotice").classList.toggle("hidden", !myCheckIn);
+
+        // Build anonymous box claims map for student overlay
+        const anonClaims = {};
+        const occ = att.occupied_box_counts || {};
+        Object.keys(occ).forEach((boxKey) => {
+            const cnt = occ[boxKey];
+            const isMine = myCheckIn && Number(myCheckIn.claimed_box_id) === Number(boxKey);
+            if (cnt > 1) {
+                anonClaims[boxKey] = ["התנגשות", "סטודנט נוסף"];
+            } else if (isMine) {
+                anonClaims[boxKey] = [currentUser.full_name];
+            } else if (cnt === 1) {
+                anonClaims[boxKey] = ["תפוס"];
+            }
+        });
+
+        renderPhotoOverlays(att.detected_boxes || [], anonClaims);
+        updateSelectedBoxUI();
+        return;
+    }
+
+    // Full Lecturer View
     const checkedInMap = {};
     const boxClaims = {};
-    att.check_ins.forEach((c) => {
+    (att.check_ins || []).forEach((c) => {
         checkedInMap[c.student_name] = c;
         if (c.claimed_box_id) {
             if (!boxClaims[c.claimed_box_id]) boxClaims[c.claimed_box_id] = [];
             boxClaims[c.claimed_box_id].push(c.student_name);
         }
     });
-
-    const myCheckIn = checkedInMap[currentUser.full_name];
-
-    if (!isLecturer) {
-        const closedCard = document.getElementById("studentClosedGateCard");
-        const wizardCard = document.getElementById("studentWizardCard");
-        closedCard.classList.toggle("hidden", isOpen);
-        wizardCard.classList.toggle("hidden", !isOpen);
-        if (!isOpen && myCheckIn) {
-            closedCard.querySelector("h2").textContent = "סבב הנוכחות נסגר — נוכחותך מאושרת";
-            closedCard.querySelector("p").textContent =
-                `דיווח הנוכחות שלך נקלט ואומת במושב #${myCheckIn.claimed_box_id || "-"} (${myCheckIn.timestamp}).`;
-        } else if (!isOpen) {
-            closedCard.querySelector("h2").textContent = 'ממתין לפתיחת רישום הנוכחות ע"י המרצה';
-            closedCard.querySelector("p").textContent =
-                "רישום הנוכחות נפתח בזמן אמת במהלך ההרצאה לאחר העלאת תמונת הכיתה. הדף מתעדכן אוטומטית.";
-        }
-    }
 
     const kpiState = document.getElementById("kpiSessionState");
     const toggleBtn = document.getElementById("masterToggleOpenBtn");
@@ -314,9 +373,10 @@ function renderAttendance(att) {
         toggleBtn.textContent = "פתיחת רישום נוכחות";
     }
 
-    document.getElementById("statRosterCount").textContent = att.roster.length;
+    const rosterList = att.roster || [];
+    document.getElementById("statRosterCount").textContent = rosterList.length;
     document.getElementById("statReportedCount").textContent = att.validation.reported_count;
-    document.getElementById("subTabRosterCount").textContent = att.roster.length;
+    document.getElementById("subTabRosterCount").textContent = rosterList.length;
     document.getElementById("subTabReportedCount").textContent = att.validation.reported_count;
     document.getElementById("statPhotoCount").textContent =
         att.photo_headcount !== null ? att.photo_headcount : 0;
@@ -329,27 +389,16 @@ function renderAttendance(att) {
     const qrAnchor = document.getElementById("qrLinkAnchor");
     if (qrAnchor) qrAnchor.href = att.qr_url;
 
-    const stuImg = document.getElementById("studentPhotoImg");
-    const lecImg = document.getElementById("lecturerPhotoImg");
-    if (att.annotated_photo_b64) {
-        if (stuImg.src !== att.annotated_photo_b64) {
-            stuImg.onload = () => updateSelectedBoxUI();
-            stuImg.src = att.annotated_photo_b64;
-        }
-        if (lecImg.src !== att.annotated_photo_b64) {
-            lecImg.src = att.annotated_photo_b64;
-        }
+    if (photoUrl && lecImg.getAttribute("data-src") !== photoUrl) {
+        lecImg.setAttribute("data-src", photoUrl);
+        lecImg.src = photoUrl;
     }
 
-    document.getElementById("step3DoneNotice").classList.toggle("hidden", !myCheckIn);
-
     renderPhotoOverlays(att.detected_boxes || [], boxClaims);
-    updateSelectedBoxUI();
 
-    // Lecturer Roster Table with Full Action Controls (Revoke / Manual Mark / Remove Student)
     const tbody = document.getElementById("attendanceTableBody");
     tbody.innerHTML = "";
-    att.roster.forEach((st) => {
+    rosterList.forEach((st) => {
         const chk = checkedInMap[st.name];
         const safeName = st.name.replace(/'/g, "\\'");
         const tr = document.createElement("tr");
@@ -742,12 +791,17 @@ async function uploadClassroomPhoto(event) {
     if (!file) return;
     const formData = new FormData();
     formData.append("photo", file);
-    const res = await fetch("/api/attendance/photo", { method: "POST", body: formData });
+    const headers = sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
+    const res = await fetch("/api/attendance/photo", { method: "POST", headers, body: formData });
     const data = await res.json();
     if (data.ok) {
         currentAppState.attendance = data.attendance;
         renderAttendance(data.attendance);
-        showToast(`התמונה עובדה (${data.photo_headcount} זוהו) ורישום הנוכחות נפתח.`);
+        showToast(
+            data.photo_headcount > 0
+                ? `התמונה עובדה (${data.photo_headcount} זוהו) ורישום הנוכחות נפתח.`
+                : "לא זוהו סטודנטים בתמונה — הסשן נותר סגור."
+        );
     } else {
         showToast(data.error || "שגיאה בעיבוד התמונה", "error");
     }

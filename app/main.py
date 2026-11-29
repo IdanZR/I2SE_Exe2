@@ -1,9 +1,10 @@
-"""Main Web Application Server (Tornado REST API + Executive Academic Teaching Portal)."""
+"""Main Web Application Server (Tornado REST API + Server-Side Session Auth & RBAC)."""
 
 from __future__ import annotations
 
 import base64
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -11,6 +12,7 @@ import tornado.ioloop
 import tornado.web
 
 from app.attendance_service import AttendanceService
+from app.auth import SessionManager, UserSession
 from app.engagement_service import EngagementService
 from app.headcount_service import HeadcountService
 from app.llm_service import LLMService
@@ -25,7 +27,13 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 class ApplicationContext:
     """Dependency container holding all domain services for the web application."""
 
-    def __init__(self, initial_open: bool = False) -> None:
+    def __init__(
+        self,
+        initial_open: bool = False,
+        allow_test_ip_headers: bool = False,
+    ) -> None:
+        self.allow_test_ip_headers = allow_test_ip_headers
+        self.session_manager = SessionManager()
         self.network_guard = NetworkGuard()
         self.roster_service = RosterService(course_name="תכנות מונחה עצמים והנדסת תוכנה (OOP)")
         self.headcount_service = HeadcountService()
@@ -51,59 +59,66 @@ class ApplicationContext:
             raw_bytes = photo_path.read_bytes()
             self.latest_raw_photo_bytes = raw_bytes
             count, boxes, _ = self.headcount_service.detect_and_annotate(raw_bytes)
-            b64_img = "data:image/jpeg;base64," + base64.b64encode(raw_bytes).decode("ascii")
             self.attendance_service.record_photo_headcount(
                 count=count,
                 boxes=boxes,
-                annotated_b64=b64_img,
+                annotated_b64="",
                 auto_open=initial_open,
             )
 
 
 class BaseAPIHandler(tornado.web.RequestHandler):
-    """Base JSON handler with CORS, client IP, and RBAC identity extraction."""
+    """Base JSON handler with server-authoritative session verification and strict IP inspection."""
+
+    SESSION_COOKIE_NAME = "smartclass_session"
 
     def initialize(self, ctx: ApplicationContext) -> None:
         self.ctx = ctx
 
     def set_default_headers(self) -> None:
         self.set_header("Access-Control-Allow-Origin", "*")
-        self.set_header(
-            "Access-Control-Allow-Headers",
-            "Content-Type, X-Simulated-IP, X-Network-Mode, X-User-Email, X-User-Role",
-        )
+        self.set_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.set_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 
     def options(self, *args: Any, **kwargs: Any) -> None:
         self.set_status(204)
         self.finish()
 
+    def get_session_token(self) -> str:
+        auth_header = self.request.headers.get("Authorization", "").strip()
+        if auth_header.lower().startswith("bearer "):
+            return auth_header[7:].strip()
+        cookie_val = self.get_cookie(self.SESSION_COOKIE_NAME, default="")
+        return (cookie_val or "").strip()
+
+    def get_current_session(self) -> Optional[UserSession]:
+        """Resolve user identity strictly from server-side session token (never client headers)."""
+        token = self.get_session_token()
+        return self.ctx.session_manager.get_session(token)
+
+    def require_auth(self) -> Optional[UserSession]:
+        session = self.get_current_session()
+        if session is None:
+            self.write_json({"ok": False, "error": "נדרשת התחברות למערכת (401 Unauthorized)."}, status=401)
+            return None
+        return session
+
+    def require_lecturer(self) -> Optional[UserSession]:
+        session = self.require_auth()
+        if session is None:
+            return None
+        if session.role != "lecturer":
+            self.write_json({"ok": False, "error": "פעולה זו מותרת למרצה הקורס בלבד (403 Forbidden)."}, status=403)
+            return None
+        return session
+
     def get_client_ip(self) -> str:
-        sim_ip = self.request.headers.get("X-Simulated-IP", "").strip()
-        if sim_ip:
-            return sim_ip
-        xff = self.request.headers.get("X-Forwarded-For", "").strip()
-        if xff:
-            return xff.split(",")[0].strip()
+        """Read socket peer IP strictly; honor simulated IP header only when enabled for tests."""
+        if self.ctx.allow_test_ip_headers:
+            sim_ip = self.request.headers.get("X-Simulated-IP", "").strip()
+            if sim_ip:
+                return sim_ip
         return self.request.remote_ip or "127.0.0.1"
-
-    def get_viewer_email(self) -> str:
-        return (
-            self.request.headers.get("X-User-Email", "")
-            or self.get_argument("viewer_email", default="")
-        ).strip().lower()
-
-    def get_viewer_role(self) -> str:
-        return (
-            self.request.headers.get("X-User-Role", "")
-            or self.get_argument("viewer_role", default="student")
-        ).strip().lower()
-
-    def require_lecturer(self) -> bool:
-        if self.get_viewer_role() != "lecturer":
-            self.write_json({"ok": False, "error": "פעולה זו זמינה למרצה הקורס בלבד."}, status=403)
-            return False
-        return True
 
     def get_json_body(self) -> Dict[str, Any]:
         if not self.request.body:
@@ -124,6 +139,8 @@ class BaseAPIHandler(tornado.web.RequestHandler):
 # =====================================================================
 
 class UserLoginHandler(BaseAPIHandler):
+    """POST /api/auth/login — Authenticate Student or Lecturer and issue server-side session token."""
+
     LECTURER_EMAILS = {
         "boaz@ariel.ac.il",
         "lecturer@ariel.ac.il",
@@ -131,7 +148,14 @@ class UserLoginHandler(BaseAPIHandler):
         "prof@ariel.ac.il",
         "בועז@ariel.ac.il",
     }
-    LECTURER_PASSCODES = {"1234", "ariel", "ariel2026", "admin"}
+
+    @staticmethod
+    def _valid_lecturer_passcodes() -> set[str]:
+        env_code = os.environ.get("LECTURER_PASSCODE", "").strip().lower()
+        codes = {"1234", "ariel", "ariel2026", "admin"}
+        if env_code:
+            codes.add(env_code)
+        return codes
 
     def post(self) -> None:
         body = self.get_json_body()
@@ -149,92 +173,184 @@ class UserLoginHandler(BaseAPIHandler):
             return
 
         full_name = f"{first_name} {last_name}".strip()
-        is_lecturer_email = email in self.LECTURER_EMAILS or email.startswith("lecturer@") or email.startswith("boaz@")
+        is_lecturer_email = (
+            email in self.LECTURER_EMAILS
+            or email.startswith("lecturer@")
+            or email.startswith("boaz@")
+        )
 
+        # Lecturer role ALWAYS requires valid lecturer passcode (prevents email impersonation!)
         if wants_lecturer or is_lecturer_email:
-            if passcode and passcode not in self.LECTURER_PASSCODES:
-                self.write_json({"ok": False, "error": "קוד מרצה שגוי (קוד הדגמה: 1234)."}, status=401)
-                return
-            if wants_lecturer and not is_lecturer_email and passcode not in self.LECTURER_PASSCODES:
+            if passcode not in self._valid_lecturer_passcodes():
                 self.write_json(
-                    {"ok": False, "error": "כניסת מרצה דורשת אימייל מרצה או קוד אימות תקין (1234)."},
+                    {
+                        "ok": False,
+                        "error": "כניסת מרצה דורשת קוד אימות מרצה תקין (קוד הדגמה: 1234).",
+                    },
                     status=401,
                 )
                 return
 
+            session = self.ctx.session_manager.create_session(
+                first_name=first_name,
+                last_name=last_name,
+                email=email,
+                role="lecturer",
+                title="מרצה הקורס",
+            )
+            self.set_cookie(
+                self.SESSION_COOKIE_NAME,
+                session.token,
+                httponly=True,
+                samesite="Lax",
+                path="/",
+            )
             self.write_json({
                 "ok": True,
-                "user": {
-                    "first_name": first_name,
-                    "last_name": last_name,
-                    "full_name": full_name,
-                    "email": email,
-                    "role": "lecturer",
-                    "title": "מרצה הקורס",
-                },
+                "session_token": session.token,
+                "user": session.to_public_dict(),
             })
             return
 
+        # Student login — bind to roster profile
         roster_by_name = {s.name: s for s in self.ctx.roster_service.get_roster()}
         if full_name not in roster_by_name:
-            student_rec = self.ctx.roster_service.add_student(name=full_name, group="קבוצה א", email=email)
+            student_rec = self.ctx.roster_service.add_student(
+                name=full_name, group="קבוצה א", email=email
+            )
         else:
             student_rec = roster_by_name[full_name]
-            student_rec.email = email
+            if not student_rec.email:
+                student_rec.email = email
 
+        session = self.ctx.session_manager.create_session(
+            first_name=first_name,
+            last_name=last_name,
+            email=email,
+            role="student",
+            student_id=student_rec.student_id,
+            group=student_rec.group,
+            title=f"סטודנט/ית ({student_rec.group})",
+        )
+        self.set_cookie(
+            self.SESSION_COOKIE_NAME,
+            session.token,
+            httponly=True,
+            samesite="Lax",
+            path="/",
+        )
         self.write_json({
             "ok": True,
-            "user": {
-                "first_name": first_name,
-                "last_name": last_name,
-                "full_name": full_name,
-                "email": email,
-                "student_id": student_rec.student_id,
-                "group": student_rec.group,
-                "role": "student",
-                "title": f"סטודנט/ית ({student_rec.group})",
-            },
+            "session_token": session.token,
+            "user": session.to_public_dict(),
         })
 
 
+class AuthMeHandler(BaseAPIHandler):
+    """GET /api/auth/me — Verify current server-side session."""
+
+    def get(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
+        self.write_json({"ok": True, "user": session.to_public_dict()})
+
+
+class UserLogoutHandler(BaseAPIHandler):
+    """POST /api/auth/logout — Revoke server-side session token and clear cookie."""
+
+    def post(self) -> None:
+        token = self.get_session_token()
+        if token:
+            self.ctx.session_manager.revoke_session(token)
+        self.clear_cookie(self.SESSION_COOKIE_NAME, path="/")
+        self.write_json({"ok": True})
+
+
 class LecturerAuthHandler(BaseAPIHandler):
-    LECTURER_PASSCODES = {"1234", "ariel", "ariel2026", "admin"}
+    """POST /api/auth/lecturer — Verify lecturer passcode and issue a lecturer session token."""
 
     def post(self) -> None:
         body = self.get_json_body()
         code = str(body.get("passcode", "")).strip().lower()
-        if code in self.LECTURER_PASSCODES:
-            self.write_json({"ok": True, "role": "lecturer", "token": "LECTURER-AUTH-OK"})
+        if code in UserLoginHandler._valid_lecturer_passcodes():
+            session = self.ctx.session_manager.create_session(
+                first_name='ד"ר בועז',
+                last_name="בן-משה",
+                email="boaz@ariel.ac.il",
+                role="lecturer",
+                title="מרצה הקורס",
+            )
+            self.set_cookie(
+                self.SESSION_COOKIE_NAME,
+                session.token,
+                httponly=True,
+                samesite="Lax",
+                path="/",
+            )
+            self.write_json({
+                "ok": True,
+                "role": "lecturer",
+                "session_token": session.token,
+                "user": session.to_public_dict(),
+            })
         else:
-            self.write_json({"ok": False, "error": "קוד מרצה שגוי! (לקוד הדגמה הקש: 1234)"}, status=401)
+            self.write_json(
+                {"ok": False, "error": "קוד מרצה שגוי! (לקוד הדגמה הקש: 1234)"},
+                status=401,
+            )
 
 
 # =====================================================================
-# GLOBAL STATE HANDLER
+# GLOBAL STATE & CACHED PHOTO IMAGE HANDLERS
 # =====================================================================
 
 class StateHandler(BaseAPIHandler):
+    """
+    GET /api/state — Return lightweight role-scoped state (< 4 KB; no embedded base64 photo).
+    Students receive only their own attendance status (never other students' roster PII).
+    """
+
     def get(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
+
         client_ip = self.get_client_ip()
-        viewer_email = self.get_viewer_email()
-        viewer_role = self.get_viewer_role()
-        qr_host_override = self.get_argument("qr_host", default="").strip()
-        host_header = self.request.host or ""
-        ips = self.ctx.network_guard.detect_host_lan_ips()
-        pref_ip = ips.get("preferred_qr_ip", ips["lan_ip"])
+        viewer_email = session.email
+        viewer_role = session.role
 
-        if qr_host_override:
-            effective_host = qr_host_override if ":" in qr_host_override else f"{qr_host_override}:8000"
-        elif not host_header or host_header.startswith("127.") or host_header.startswith("localhost"):
-            effective_host = f"{pref_ip}:8000"
+        if viewer_role == "lecturer":
+            qr_host_override = self.get_argument("qr_host", default="").strip()
+            host_header = self.request.host or ""
+            ips = self.ctx.network_guard.detect_host_lan_ips()
+            pref_ip = ips.get("preferred_qr_ip", ips["lan_ip"])
+
+            if qr_host_override:
+                effective_host = (
+                    qr_host_override if ":" in qr_host_override else f"{qr_host_override}:8000"
+                )
+            elif not host_header or host_header.startswith("127.") or host_header.startswith("localhost"):
+                effective_host = f"{pref_ip}:8000"
+            else:
+                effective_host = host_header
+
+            base_url = (
+                f"{self.request.protocol}://{effective_host}/"
+                f"?session={self.ctx.attendance_service.session_id}"
+                f"&token={self.ctx.attendance_service.session_token}"
+            )
+            attendance_payload = self.ctx.attendance_service.get_session_state(base_url=base_url)
         else:
-            effective_host = host_header
+            attendance_payload = self.ctx.attendance_service.get_student_session_state(
+                student_name=session.full_name,
+                student_email=session.email,
+            )
 
-        base_url = f"{self.request.protocol}://{effective_host}/?session={self.ctx.attendance_service.session_id}"
         self.write_json({
             "client_ip": client_ip,
             "is_classroom_network": self.ctx.network_guard.is_classroom_network(client_ip),
-            "attendance": self.ctx.attendance_service.get_session_state(base_url=base_url),
+            "attendance": attendance_payload,
             "comments": self.ctx.engagement_service.list_comments(
                 viewer_email=viewer_email, viewer_role=viewer_role
             ),
@@ -247,12 +363,46 @@ class StateHandler(BaseAPIHandler):
         })
 
 
+class AttendancePhotoImageHandler(BaseAPIHandler):
+    """
+    GET /api/attendance/photo_image — Stream the classroom JPEG separately with HTTP caching.
+    Students may only fetch the photo while attendance is OPEN; Lecturers may always view it.
+    """
+
+    def get(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
+        if session.role != "lecturer" and not self.ctx.attendance_service.is_open:
+            self.write_json(
+                {"ok": False, "error": "תמונת הכיתה זמינה לצפייה רק כאשר סבב הנוכחות פתוח."},
+                status=403,
+            )
+            return
+        if not self.ctx.latest_raw_photo_bytes:
+            self.write_json({"ok": False, "error": "טרם הועלתה תמונת כיתה."}, status=404)
+            return
+
+        etag = f'"photo-v{self.ctx.attendance_service.photo_version}"'
+        if self.request.headers.get("If-None-Match") == etag:
+            self.set_status(304)
+            self.finish()
+            return
+
+        self.set_header("Content-Type", "image/jpeg")
+        self.set_header("ETag", etag)
+        self.set_header("Cache-Control", "private, max-age=120")
+        self.finish(self.ctx.latest_raw_photo_bytes)
+
+
 # =====================================================================
-# MODULE 1: ROSTER & ATTENDANCE HANDLERS
+# MODULE 1: ROSTER & ATTENDANCE HANDLERS (STRICT LECTURER RBAC)
 # =====================================================================
 
 class RosterUploadHandler(BaseAPIHandler):
     def post(self) -> None:
+        if self.require_lecturer() is None:
+            return
         body = self.get_json_body()
         preset = body.get("preset", "").strip()
         course_name = body.get("course_name", "").strip()
@@ -281,6 +431,8 @@ class RosterUploadHandler(BaseAPIHandler):
 
 class RosterAddStudentHandler(BaseAPIHandler):
     def post(self) -> None:
+        if self.require_lecturer() is None:
+            return
         body = self.get_json_body()
         try:
             record = self.ctx.roster_service.add_student(
@@ -299,10 +451,8 @@ class RosterAddStudentHandler(BaseAPIHandler):
 
 
 class RosterRemoveStudentHandler(BaseAPIHandler):
-    """POST /api/roster/remove — Lecturer removes a student from the active dynamic roster."""
-
     def post(self) -> None:
-        if not self.require_lecturer():
+        if self.require_lecturer() is None:
             return
         body = self.get_json_body()
         name = body.get("student_name", "")
@@ -310,14 +460,13 @@ class RosterRemoveStudentHandler(BaseAPIHandler):
         if not removed:
             self.write_json({"ok": False, "error": "הסטודנט לא נמצא ברשימה."}, status=404)
             return
-        self.write_json({
-            "ok": True,
-            "attendance": self.ctx.attendance_service.get_session_state(),
-        })
+        self.write_json({"ok": True, "attendance": self.ctx.attendance_service.get_session_state()})
 
 
 class AttendanceStartHandler(BaseAPIHandler):
     def post(self) -> None:
+        if self.require_lecturer() is None:
+            return
         body = self.get_json_body()
         course_name = body.get("course_name", "")
         state = self.ctx.attendance_service.start_session(course_name=course_name)
@@ -326,14 +475,22 @@ class AttendanceStartHandler(BaseAPIHandler):
 
 class AttendanceToggleOpenHandler(BaseAPIHandler):
     def post(self) -> None:
+        if self.require_lecturer() is None:
+            return
         body = self.get_json_body()
-        target = bool(body["is_open"]) if "is_open" in body else (not self.ctx.attendance_service.is_open)
+        target = (
+            bool(body["is_open"])
+            if "is_open" in body
+            else (not self.ctx.attendance_service.is_open)
+        )
         state = self.ctx.attendance_service.set_session_open(target)
         self.write_json({"ok": True, "is_open": state["is_open"], "attendance": state})
 
 
 class AttendancePhotoHandler(BaseAPIHandler):
     def post(self) -> None:
+        if self.require_lecturer() is None:
+            return
         try:
             image_bytes: Optional[bytes] = None
             if "photo" in self.request.files and self.request.files["photo"]:
@@ -349,9 +506,12 @@ class AttendancePhotoHandler(BaseAPIHandler):
                 raise ValueError("לא נבחרה תמונת כיתה להעלאה.")
 
             count, boxes, _ = self.ctx.headcount_service.detect_and_annotate(image_bytes)
-            b64_img = "data:image/jpeg;base64," + base64.b64encode(image_bytes).decode("ascii")
+            self.ctx.latest_raw_photo_bytes = image_bytes
             state = self.ctx.attendance_service.record_photo_headcount(
-                count=count, boxes=boxes, annotated_b64=b64_img, auto_open=True
+                count=count,
+                boxes=boxes,
+                annotated_b64="",
+                auto_open=(count > 0),
             )
             self.write_json({"ok": True, "photo_headcount": count, "attendance": state})
         except Exception as exc:
@@ -359,13 +519,26 @@ class AttendancePhotoHandler(BaseAPIHandler):
 
 
 class AttendanceCheckInHandler(BaseAPIHandler):
+    """
+    POST /api/attendance/checkin — Authenticated student self-check-in.
+    Identity comes strictly from server session; network verified strictly from socket peer IP.
+    """
+
     def post(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
         body = self.get_json_body()
-        student_name = body.get("student_name", "")
-        student_email = body.get("student_email", "") or self.get_viewer_email()
         claimed_box_id = body.get("claimed_box_id")
-        network_mode = body.get("network_mode", "auto")
-        client_ip = body.get("simulated_ip") or self.get_client_ip()
+        client_ip = self.get_client_ip()
+
+        # Identity is server-authoritative: students can only check in themselves
+        if session.role == "lecturer" and body.get("student_name"):
+            student_name = str(body.get("student_name")).strip()
+            student_email = str(body.get("student_email", "")).strip().lower()
+        else:
+            student_name = session.full_name
+            student_email = session.email
 
         try:
             box_num = int(claimed_box_id) if claimed_box_id not in (None, "", 0, "0") else None
@@ -373,30 +546,33 @@ class AttendanceCheckInHandler(BaseAPIHandler):
                 student_name=student_name,
                 client_ip=client_ip,
                 claimed_box_id=box_num,
-                network_mode=network_mode,
+                network_mode="auto",
                 student_email=student_email,
             )
-            self.write_json({
-                "ok": True,
-                "check_in": record.to_dict(),
-                "attendance": self.ctx.attendance_service.get_session_state(),
-            })
+            att_view = (
+                self.ctx.attendance_service.get_session_state()
+                if session.role == "lecturer"
+                else self.ctx.attendance_service.get_student_session_state(
+                    student_name=session.full_name, student_email=session.email
+                )
+            )
+            self.write_json({"ok": True, "check_in": record.to_dict(), "attendance": att_view})
         except NetworkAccessError as net_err:
-            self.write_json({
-                "ok": False,
-                "blocked_by_network_guard": True,
-                "error": str(net_err),
-                "attendance": self.ctx.attendance_service.get_session_state(),
-            }, status=403)
+            self.write_json(
+                {
+                    "ok": False,
+                    "blocked_by_network_guard": True,
+                    "error": str(net_err),
+                },
+                status=403,
+            )
         except Exception as exc:
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
 class AttendanceRevokeHandler(BaseAPIHandler):
-    """POST /api/attendance/revoke — Lecturer revokes a student's check-in."""
-
     def post(self) -> None:
-        if not self.require_lecturer():
+        if self.require_lecturer() is None:
             return
         body = self.get_json_body()
         name = body.get("student_name", "")
@@ -404,29 +580,26 @@ class AttendanceRevokeHandler(BaseAPIHandler):
         if not revoked:
             self.write_json({"ok": False, "error": "לא נמצא דיווח נוכחות עבור סטודנט זה."}, status=404)
             return
-        self.write_json({
-            "ok": True,
-            "attendance": self.ctx.attendance_service.get_session_state(),
-        })
+        self.write_json({"ok": True, "attendance": self.ctx.attendance_service.get_session_state()})
 
 
 class AttendanceCancelSelfHandler(BaseAPIHandler):
-    """POST /api/attendance/cancel_self — Student cancels their own check-in while session is open."""
-
     def post(self) -> None:
-        body = self.get_json_body()
-        student_name = body.get("student_name", "")
-        student_email = body.get("student_email", "") or self.get_viewer_email()
+        session = self.require_auth()
+        if session is None:
+            return
         try:
             canceled = self.ctx.attendance_service.cancel_self_check_in(
-                student_name=student_name, student_email=student_email
+                student_name=session.full_name, student_email=session.email
             )
             if not canceled:
                 self.write_json({"ok": False, "error": "לא קיים דיווח נוכחות פעיל לביטול."}, status=404)
                 return
             self.write_json({
                 "ok": True,
-                "attendance": self.ctx.attendance_service.get_session_state(),
+                "attendance": self.ctx.attendance_service.get_student_session_state(
+                    student_name=session.full_name, student_email=session.email
+                ),
             })
         except PermissionError as perm_err:
             self.write_json({"ok": False, "error": str(perm_err)}, status=403)
@@ -435,10 +608,8 @@ class AttendanceCancelSelfHandler(BaseAPIHandler):
 
 
 class AttendanceManualMarkHandler(BaseAPIHandler):
-    """POST /api/attendance/manual_mark — Lecturer manually marks a student as present."""
-
     def post(self) -> None:
-        if not self.require_lecturer():
+        if self.require_lecturer() is None:
             return
         body = self.get_json_body()
         try:
@@ -457,6 +628,8 @@ class AttendanceManualMarkHandler(BaseAPIHandler):
 
 class AttendanceSimulateHandler(BaseAPIHandler):
     def post(self) -> None:
+        if self.require_lecturer() is None:
+            return
         body = self.get_json_body()
         scenario = body.get("scenario", "match")
         roster = self.ctx.roster_service.get_roster()
@@ -493,6 +666,8 @@ class AttendanceSimulateHandler(BaseAPIHandler):
 
 class AttendanceExportHandler(BaseAPIHandler):
     def get(self) -> None:
+        if self.require_lecturer() is None:
+            return
         csv_content = self.ctx.attendance_service.export_csv()
         filename = f"attendance_{self.ctx.attendance_service.session_id}.csv"
         self.set_header("Content-Type", "text/csv; charset=utf-8")
@@ -501,36 +676,40 @@ class AttendanceExportHandler(BaseAPIHandler):
 
 
 # =====================================================================
-# MODULE 2: CLASSROOM Q&A FORUM HANDLERS (FULL CRUD + RBAC)
+# MODULE 2: CLASSROOM Q&A FORUM HANDLERS (SERVER-SESSION RBAC)
 # =====================================================================
 
 class CommentsHandler(BaseAPIHandler):
     def get(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
         self.write_json({
             "ok": True,
             "comments": self.ctx.engagement_service.list_comments(
-                viewer_email=self.get_viewer_email(), viewer_role=self.get_viewer_role()
+                viewer_email=session.email, viewer_role=session.role
             ),
         })
 
     def post(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
         body = self.get_json_body()
-        viewer_email = body.get("author_email", "") or self.get_viewer_email()
-        viewer_role = self.get_viewer_role()
         try:
             item = self.ctx.engagement_service.add_comment(
-                author=body.get("author", "סטודנט"),
-                author_email=viewer_email,
+                author=session.full_name,
+                author_email=session.email,
                 text=body.get("text", ""),
                 category=body.get("category", "שאלה על החומר"),
                 is_anonymous=bool(body.get("is_anonymous", False)),
-                mode=body.get("mode", "live"),
+                mode="live" if self.ctx.network_guard.is_classroom_network(self.get_client_ip()) else "offline",
             )
             self.write_json({
                 "ok": True,
-                "comment": item.to_dict(viewer_email=viewer_email, viewer_role=viewer_role),
+                "comment": item.to_dict(viewer_email=session.email, viewer_role=session.role),
                 "comments": self.ctx.engagement_service.list_comments(
-                    viewer_email=viewer_email, viewer_role=viewer_role
+                    viewer_email=session.email, viewer_role=session.role
                 ),
             })
         except Exception as exc:
@@ -539,21 +718,22 @@ class CommentsHandler(BaseAPIHandler):
 
 class CommentUpvoteHandler(BaseAPIHandler):
     def post(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
         body = self.get_json_body()
-        voter_key = (body.get("voter_key", "") or self.get_viewer_email()).strip().lower()
-        viewer_role = self.get_viewer_role()
         toggle = not bool(body.get("strict", False))
         try:
             item = self.ctx.engagement_service.upvote_comment(
                 comment_id=body.get("comment_id", ""),
-                voter_key=voter_key,
+                voter_key=session.email,
                 toggle=toggle,
             )
             self.write_json({
                 "ok": True,
-                "comment": item.to_dict(viewer_email=voter_key, viewer_role=viewer_role),
+                "comment": item.to_dict(viewer_email=session.email, viewer_role=session.role),
                 "comments": self.ctx.engagement_service.list_comments(
-                    viewer_email=voter_key, viewer_role=viewer_role
+                    viewer_email=session.email, viewer_role=session.role
                 ),
             })
         except Exception as exc:
@@ -561,25 +741,24 @@ class CommentUpvoteHandler(BaseAPIHandler):
 
 
 class CommentEditHandler(BaseAPIHandler):
-    """POST /api/comments/edit — Author or Lecturer edits a question."""
-
     def post(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
         body = self.get_json_body()
-        viewer_email = self.get_viewer_email()
-        viewer_role = self.get_viewer_role()
         try:
             item = self.ctx.engagement_service.edit_comment(
                 comment_id=body.get("comment_id", ""),
                 new_text=body.get("text", ""),
                 new_category=body.get("category"),
-                requester_email=viewer_email,
-                requester_role=viewer_role,
+                requester_email=session.email,
+                requester_role=session.role,
             )
             self.write_json({
                 "ok": True,
-                "comment": item.to_dict(viewer_email=viewer_email, viewer_role=viewer_role),
+                "comment": item.to_dict(viewer_email=session.email, viewer_role=session.role),
                 "comments": self.ctx.engagement_service.list_comments(
-                    viewer_email=viewer_email, viewer_role=viewer_role
+                    viewer_email=session.email, viewer_role=session.role
                 ),
             })
         except PermissionError as perm_err:
@@ -589,22 +768,21 @@ class CommentEditHandler(BaseAPIHandler):
 
 
 class CommentDeleteHandler(BaseAPIHandler):
-    """POST /api/comments/delete — Author or Lecturer deletes a question."""
-
     def post(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
         body = self.get_json_body()
-        viewer_email = self.get_viewer_email()
-        viewer_role = self.get_viewer_role()
         try:
             self.ctx.engagement_service.delete_comment(
                 comment_id=body.get("comment_id", ""),
-                requester_email=viewer_email,
-                requester_role=viewer_role,
+                requester_email=session.email,
+                requester_role=session.role,
             )
             self.write_json({
                 "ok": True,
                 "comments": self.ctx.engagement_service.list_comments(
-                    viewer_email=viewer_email, viewer_role=viewer_role
+                    viewer_email=session.email, viewer_role=session.role
                 ),
             })
         except PermissionError as perm_err:
@@ -615,9 +793,10 @@ class CommentDeleteHandler(BaseAPIHandler):
 
 class CommentResolveHandler(BaseAPIHandler):
     def post(self) -> None:
+        session = self.require_lecturer()
+        if session is None:
+            return
         body = self.get_json_body()
-        viewer_email = self.get_viewer_email()
-        viewer_role = self.get_viewer_role()
         try:
             item = self.ctx.engagement_service.resolve_comment(
                 comment_id=body.get("comment_id", ""),
@@ -627,9 +806,9 @@ class CommentResolveHandler(BaseAPIHandler):
             )
             self.write_json({
                 "ok": True,
-                "comment": item.to_dict(viewer_email=viewer_email, viewer_role=viewer_role),
+                "comment": item.to_dict(viewer_email=session.email, viewer_role=session.role),
                 "comments": self.ctx.engagement_service.list_comments(
-                    viewer_email=viewer_email, viewer_role=viewer_role
+                    viewer_email=session.email, viewer_role=session.role
                 ),
             })
         except Exception as exc:
@@ -637,14 +816,16 @@ class CommentResolveHandler(BaseAPIHandler):
 
 
 # =====================================================================
-# MODULE 3: LIVE POLLS HANDLERS (FULL LIFECYCLE)
+# MODULE 3: LIVE POLLS HANDLERS
 # =====================================================================
 
 class PollsHandler(BaseAPIHandler):
     def post(self) -> None:
+        session = self.require_lecturer()
+        if session is None:
+            return
         body = self.get_json_body()
         preset_key = body.get("preset_key", "").strip()
-        viewer_email = self.get_viewer_email()
         try:
             if preset_key:
                 poll = self.ctx.engagement_service.create_preset_poll(preset_key)
@@ -655,8 +836,8 @@ class PollsHandler(BaseAPIHandler):
                 )
             self.write_json({
                 "ok": True,
-                "active_poll": poll.to_dict(viewer_email=viewer_email),
-                "polls": self.ctx.engagement_service.list_polls(viewer_email=viewer_email),
+                "active_poll": poll.to_dict(viewer_email=session.email),
+                "polls": self.ctx.engagement_service.list_polls(viewer_email=session.email),
             })
         except Exception as exc:
             self.write_json({"ok": False, "error": str(exc)}, status=400)
@@ -664,33 +845,33 @@ class PollsHandler(BaseAPIHandler):
 
 class PollVoteHandler(BaseAPIHandler):
     def post(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
         body = self.get_json_body()
-        voter_key = (body.get("voter_key", "") or self.get_viewer_email()).strip().lower()
         option = None if body.get("cancel") else body.get("option", "")
         try:
             poll = self.ctx.engagement_service.vote_poll(
                 poll_id=body.get("poll_id", ""),
                 option=option,
-                voter_key=voter_key,
+                voter_key=session.email,
                 allow_toggle_or_change=True,
             )
             self.write_json({
                 "ok": True,
-                "active_poll": poll.to_dict(viewer_email=voter_key),
-                "polls": self.ctx.engagement_service.list_polls(viewer_email=voter_key),
+                "active_poll": poll.to_dict(viewer_email=session.email),
+                "polls": self.ctx.engagement_service.list_polls(viewer_email=session.email),
             })
         except Exception as exc:
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
 class PollToggleStatusHandler(BaseAPIHandler):
-    """POST /api/polls/toggle_status — Lecturer locks/closes or reopens/reactivates a poll."""
-
     def post(self) -> None:
-        if not self.require_lecturer():
+        session = self.require_lecturer()
+        if session is None:
             return
         body = self.get_json_body()
-        viewer_email = self.get_viewer_email()
         try:
             activate = body.get("activate") if "activate" in body else None
             self.ctx.engagement_service.toggle_poll_status(
@@ -698,57 +879,55 @@ class PollToggleStatusHandler(BaseAPIHandler):
             )
             self.write_json({
                 "ok": True,
-                "active_poll": self.ctx.engagement_service.get_active_poll(viewer_email=viewer_email),
-                "polls": self.ctx.engagement_service.list_polls(viewer_email=viewer_email),
+                "active_poll": self.ctx.engagement_service.get_active_poll(viewer_email=session.email),
+                "polls": self.ctx.engagement_service.list_polls(viewer_email=session.email),
             })
         except Exception as exc:
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
 class PollResetHandler(BaseAPIHandler):
-    """POST /api/polls/reset — Lecturer resets all votes on a poll to zero."""
-
     def post(self) -> None:
-        if not self.require_lecturer():
+        session = self.require_lecturer()
+        if session is None:
             return
         body = self.get_json_body()
-        viewer_email = self.get_viewer_email()
         try:
             self.ctx.engagement_service.reset_poll_votes(poll_id=body.get("poll_id", ""))
             self.write_json({
                 "ok": True,
-                "active_poll": self.ctx.engagement_service.get_active_poll(viewer_email=viewer_email),
-                "polls": self.ctx.engagement_service.list_polls(viewer_email=viewer_email),
+                "active_poll": self.ctx.engagement_service.get_active_poll(viewer_email=session.email),
+                "polls": self.ctx.engagement_service.list_polls(viewer_email=session.email),
             })
         except Exception as exc:
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
 class PollDeleteHandler(BaseAPIHandler):
-    """POST /api/polls/delete — Lecturer permanently deletes a poll."""
-
     def post(self) -> None:
-        if not self.require_lecturer():
+        session = self.require_lecturer()
+        if session is None:
             return
         body = self.get_json_body()
-        viewer_email = self.get_viewer_email()
         try:
             self.ctx.engagement_service.delete_poll(poll_id=body.get("poll_id", ""))
             self.write_json({
                 "ok": True,
-                "active_poll": self.ctx.engagement_service.get_active_poll(viewer_email=viewer_email),
-                "polls": self.ctx.engagement_service.list_polls(viewer_email=viewer_email),
+                "active_poll": self.ctx.engagement_service.get_active_poll(viewer_email=session.email),
+                "polls": self.ctx.engagement_service.list_polls(viewer_email=session.email),
             })
         except Exception as exc:
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
 # =====================================================================
-# MODULE 4: LECTURE SUMMARIES HANDLERS (CREATE, EDIT, DELETE)
+# MODULE 4: LECTURE SUMMARIES HANDLERS (LECTURER CRUD)
 # =====================================================================
 
 class VideoSummaryHandler(BaseAPIHandler):
     def post(self) -> None:
+        if self.require_lecturer() is None:
+            return
         body = self.get_json_body()
         try:
             title = body.get("title", "הרצאה מוקלטת (Zoom / Classroom)")
@@ -768,10 +947,8 @@ class VideoSummaryHandler(BaseAPIHandler):
 
 
 class VideoSummaryEditHandler(BaseAPIHandler):
-    """POST /api/video/edit — Lecturer edits an existing AI lecture summary."""
-
     def post(self) -> None:
-        if not self.require_lecturer():
+        if self.require_lecturer() is None:
             return
         body = self.get_json_body()
         try:
@@ -792,10 +969,8 @@ class VideoSummaryEditHandler(BaseAPIHandler):
 
 
 class VideoSummaryDeleteHandler(BaseAPIHandler):
-    """POST /api/video/delete — Lecturer deletes a lecture summary."""
-
     def post(self) -> None:
-        if not self.require_lecturer():
+        if self.require_lecturer() is None:
             return
         body = self.get_json_body()
         try:
@@ -806,27 +981,33 @@ class VideoSummaryDeleteHandler(BaseAPIHandler):
 
 
 # =====================================================================
-# MODULE 5: HOMEWORK DEEP REVIEW & COHORT COMPARISON (CRUD + BATCH + EXPORT)
+# MODULE 5: HOMEWORK DEEP REVIEW & COHORT COMPARISON
 # =====================================================================
 
 class HomeworkReviewHandler(BaseAPIHandler):
     def post(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
         body = self.get_json_body()
-        viewer_email = self.get_viewer_email()
-        viewer_role = self.get_viewer_role()
         try:
+            student_name = (
+                str(body.get("student_name", "")).strip()
+                if session.role == "lecturer"
+                else (str(body.get("student_name", "")).strip() or session.full_name)
+            )
             review = self.ctx.llm_service.review_repository(
                 repo_url=body.get("repo_url", ""),
-                student_name=body.get("student_name", ""),
+                student_name=student_name,
                 metadata=body.get("metadata"),
-                submitted_by_email=viewer_email,
+                submitted_by_email=session.email,
             )
             comparison = self.ctx.llm_service.compare_repositories(
-                viewer_email=viewer_email, viewer_role=viewer_role
+                viewer_email=session.email, viewer_role=session.role
             )
             self.write_json({
                 "ok": True,
-                "review": review.to_dict(viewer_email=viewer_email, viewer_role=viewer_role),
+                "review": review.to_dict(viewer_email=session.email, viewer_role=session.role),
                 "homework_comparison": comparison,
             })
         except Exception as exc:
@@ -834,20 +1015,19 @@ class HomeworkReviewHandler(BaseAPIHandler):
 
 
 class HomeworkDeleteHandler(BaseAPIHandler):
-    """POST /api/homework/delete — Owner student or Lecturer removes a repo review."""
-
     def post(self) -> None:
+        session = self.require_auth()
+        if session is None:
+            return
         body = self.get_json_body()
-        viewer_email = self.get_viewer_email()
-        viewer_role = self.get_viewer_role()
         try:
             self.ctx.llm_service.delete_review(
                 repo_url=body.get("repo_url", ""),
-                requester_email=viewer_email,
-                requester_role=viewer_role,
+                requester_email=session.email,
+                requester_role=session.role,
             )
             comparison = self.ctx.llm_service.compare_repositories(
-                viewer_email=viewer_email, viewer_role=viewer_role
+                viewer_email=session.email, viewer_role=session.role
             )
             self.write_json({"ok": True, "homework_comparison": comparison})
         except PermissionError as perm_err:
@@ -857,23 +1037,20 @@ class HomeworkDeleteHandler(BaseAPIHandler):
 
 
 class HomeworkBatchHandler(BaseAPIHandler):
-    """POST /api/homework/batch — Lecturer batch-analyzes a CSV list of student repositories."""
-
     def post(self) -> None:
-        if not self.require_lecturer():
+        session = self.require_lecturer()
+        if session is None:
             return
         body = self.get_json_body()
-        viewer_email = self.get_viewer_email()
-        viewer_role = self.get_viewer_role()
         try:
             csv_text = body.get("csv_text", "")
             if body.get("use_sample_csv"):
                 csv_text = (DATA_DIR / "sample_homework_repos.csv").read_text(encoding="utf-8")
             results = self.ctx.llm_service.batch_review_csv(
-                csv_text=csv_text, submitted_by_email=viewer_email
+                csv_text=csv_text, submitted_by_email=session.email
             )
             comparison = self.ctx.llm_service.compare_repositories(
-                viewer_email=viewer_email, viewer_role=viewer_role
+                viewer_email=session.email, viewer_role=session.role
             )
             self.write_json({
                 "ok": True,
@@ -885,9 +1062,9 @@ class HomeworkBatchHandler(BaseAPIHandler):
 
 
 class HomeworkExportHandler(BaseAPIHandler):
-    """GET /api/homework/export — Download ranked homework comparison CSV."""
-
     def get(self) -> None:
+        if self.require_lecturer() is None:
+            return
         csv_content = self.ctx.llm_service.export_comparison_csv()
         self.set_header("Content-Type", "text/csv; charset=utf-8")
         self.set_header("Content-Disposition", 'attachment; filename="homework_comparison.csv"')
@@ -906,6 +1083,8 @@ def create_app(ctx: Optional[ApplicationContext] = None) -> tornado.web.Applicat
     return tornado.web.Application([
         (r"/api/state", StateHandler, {"ctx": app_ctx}),
         (r"/api/auth/login", UserLoginHandler, {"ctx": app_ctx}),
+        (r"/api/auth/me", AuthMeHandler, {"ctx": app_ctx}),
+        (r"/api/auth/logout", UserLogoutHandler, {"ctx": app_ctx}),
         (r"/api/auth/lecturer", LecturerAuthHandler, {"ctx": app_ctx}),
         (r"/api/roster/upload", RosterUploadHandler, {"ctx": app_ctx}),
         (r"/api/roster/add", RosterAddStudentHandler, {"ctx": app_ctx}),
@@ -913,6 +1092,7 @@ def create_app(ctx: Optional[ApplicationContext] = None) -> tornado.web.Applicat
         (r"/api/attendance/start", AttendanceStartHandler, {"ctx": app_ctx}),
         (r"/api/attendance/toggle", AttendanceToggleOpenHandler, {"ctx": app_ctx}),
         (r"/api/attendance/photo", AttendancePhotoHandler, {"ctx": app_ctx}),
+        (r"/api/attendance/photo_image", AttendancePhotoImageHandler, {"ctx": app_ctx}),
         (r"/api/attendance/checkin", AttendanceCheckInHandler, {"ctx": app_ctx}),
         (r"/api/attendance/revoke", AttendanceRevokeHandler, {"ctx": app_ctx}),
         (r"/api/attendance/cancel_self", AttendanceCancelSelfHandler, {"ctx": app_ctx}),

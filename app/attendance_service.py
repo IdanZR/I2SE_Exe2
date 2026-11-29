@@ -42,6 +42,7 @@ class AttendanceService:
         self.photo_headcount: Optional[int] = None
         self.detected_boxes: List[BoundingBox] = []
         self.annotated_photo_b64: str = ""
+        self.photo_version: int = 0
         self.unverified_ip_attempts: int = 0
 
     def start_session(self, course_name: Optional[str] = None, base_url: str = "") -> Dict[str, Any]:
@@ -72,6 +73,7 @@ class AttendanceService:
         self.photo_headcount = max(0, int(count))
         self.detected_boxes = list(boxes)
         self.annotated_photo_b64 = annotated_b64
+        self.photo_version += 1
         if auto_open:
             self.is_open = True
         return self.get_session_state()
@@ -338,16 +340,22 @@ class AttendanceService:
         return output.getvalue()
 
     def get_session_state(self, base_url: str = "") -> Dict[str, Any]:
-        """Return full attendance session state for the Lecturer and Student views."""
+        """Return full attendance session state strictly for authenticated Lecturer views."""
         ips = self.network_guard.detect_host_lan_ips()
         pref_ip = ips.get("preferred_qr_ip", ips["hotspot_ip"])
-        qr_target_url = base_url or f"http://{pref_ip}:8000/?session={self.session_id}"
+        qr_target_url = base_url or f"http://{pref_ip}:8000/?session={self.session_id}&token={self.session_token}"
         report = self.cross_validate()
 
         claimed_boxes_map: Dict[int, List[str]] = {}
         for chk in self.check_ins.values():
             if chk.claimed_box_id is not None:
                 claimed_boxes_map.setdefault(chk.claimed_box_id, []).append(chk.student_name)
+
+        photo_url = (
+            f"/api/attendance/photo_image?v={self.photo_version}"
+            if self.photo_version > 0
+            else ""
+        )
 
         return {
             "course_name": self.roster_service.course_name,
@@ -363,10 +371,55 @@ class AttendanceService:
             "roster": [s.to_dict() for s in self.roster_service.get_roster()],
             "check_ins": [c.to_dict() for c in self.check_ins.values()],
             "photo_headcount": self.photo_headcount,
+            "photo_version": self.photo_version,
+            "photo_url": photo_url,
             "detected_boxes": [b.to_dict() for b in self.detected_boxes],
             "claimed_boxes": claimed_boxes_map,
-            "annotated_photo_b64": self.annotated_photo_b64,
             "validation": report.to_dict(),
+        }
+
+    def get_student_session_state(
+        self, student_name: str, student_email: str = ""
+    ) -> Dict[str, Any]:
+        """
+        Return a privacy-preserving attendance projection for a logged-in student.
+        Never leaks other students' roster PII (IDs, emails, names, IPs),
+        and only exposes the classroom photo and boxes while the session is OPEN.
+        """
+        box_counts: Dict[int, int] = {}
+        for chk in self.check_ins.values():
+            if chk.claimed_box_id is not None:
+                box_counts[chk.claimed_box_id] = box_counts.get(chk.claimed_box_id, 0) + 1
+
+        my_chk = self.check_ins.get((student_name or "").strip())
+        if my_chk is None and student_email:
+            low_email = student_email.strip().lower()
+            for chk in self.check_ins.values():
+                if (chk.student_email or "").strip().lower() == low_email:
+                    my_chk = chk
+                    break
+
+        my_collision = False
+        if my_chk and my_chk.claimed_box_id is not None:
+            my_collision = box_counts.get(my_chk.claimed_box_id, 0) > 1
+
+        photo_url = (
+            f"/api/attendance/photo_image?v={self.photo_version}"
+            if (self.is_open and self.photo_version > 0)
+            else ""
+        )
+
+        return {
+            "course_name": self.roster_service.course_name,
+            "session_id": self.session_id,
+            "is_open": self.is_open,
+            "photo_headcount": self.photo_headcount if self.is_open else None,
+            "photo_version": self.photo_version if self.is_open else 0,
+            "photo_url": photo_url,
+            "detected_boxes": [b.to_dict() for b in self.detected_boxes] if self.is_open else [],
+            "occupied_box_counts": box_counts if self.is_open else {},
+            "my_check_in": my_chk.to_dict() if my_chk else None,
+            "my_collision": my_collision,
         }
 
     @staticmethod
