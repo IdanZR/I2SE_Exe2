@@ -63,7 +63,7 @@ This project implements a unified, lightweight **Tornado** web application (`app
 | **5** | Software Requirements Specification (SRS) | [`docs/SRS.md`](docs/SRS.md) |
 | **6** | Main Use Cases (Client Stories) | [`docs/USE_CASES.md`](docs/USE_CASES.md) |
 | **7 & 8** | Main Software Components, Class Diagrams & Sequence Diagrams | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| **9** | Testing Strategy (61 passing automated unit, security, CV, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
+| **9** | Testing Strategy (64 passing automated unit, security, CV, dual-listener, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
 | **RBAC & CRUD** | Full System Logic, State Machines & Role Permissions Specification | [`docs/SYSTEM_LOGIC_SPEC.md`](docs/SYSTEM_LOGIC_SPEC.md) |
 | **10–12** | KISS Tornado Web App Demo & 10-Minute Live Playbook | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
 
@@ -77,16 +77,33 @@ From the `Ex2_Teaching_Tool` directory:
 pip install -r requirements.txt
 ```
 
-### 2. Launch the KISS Web Application (To-Do #10 & #11)
+### 2. Launch the KISS Web Application (Dual-Surface Listeners — To-Do #10 & #11)
 ```powershell
 python -m app.main
 ```
-Open **`http://127.0.0.1:8000`** in your browser.
-- **Demo Mode (default, `SMARTCLASS_DEMO_MODE=1`):** Default lecturer passcode `1234`, seeds sample data on first boot into `data/runtime/teaching_tool.db`.
-- **Clean Production Mode (`SMARTCLASS_DEMO_MODE=0`):** Disables demo seeding on first boot, disables `/api/attendance/simulate`, requires `LECTURER_PASSCODE`, and automatically uses a separate SQLite file (`data/runtime/teaching_tool_prod.db`, overrideable via `SMARTCLASS_DB_PATH`). Note: any existing data already saved in the selected SQLite database file is preserved across server restarts; delete or point `SMARTCLASS_DB_PATH` to a new file to start a completely empty database.
-- **Optional AI / GitHub env vars:** `GEMINI_API_KEY`, `GITHUB_TOKEN`.
+A single Tornado process starts **two listeners sharing the same `ApplicationContext` and SQLite database**:
 
-### 3. Run the Reproducible Automated Test Suite (61 Tests — To-Do #9)
+| Entrypoint | Default Address | Available Features | Security Boundary |
+| :--- | :--- | :--- | :--- |
+| **Classroom / Hotspot** | `http://192.168.137.1:8000` (local lecturer: `http://127.0.0.1:8000`) | Attendance check-in, seat selection on photo, Lecturer Attendance & QR, plus Discussion, Polls, Summaries & Homework | Enforces Hotspot LAN IP (`NetworkGuard`), roster membership, and active QR `session_id` + `session_token` |
+| **Public / Remote (Tunnel)** | `http://127.0.0.1:8001` (loopback only, exposed via Cloudflare Tunnel) | Live Discussion, Live Polls, Lecture Summaries & GitHub Homework Review | Server-side **`403 Forbidden`** on all `/api/attendance/*` and `/api/roster/*` routes; `/api/state` strips classroom photo, QR, token & roster PII and forces `is_classroom_network=false` even though `cloudflared` connects from `127.0.0.1` |
+
+#### Exposing the Public Entrypoint over HTTPS (Cloudflare Tunnel)
+Point Cloudflare Tunnel **only** to the public listener (`127.0.0.1:8001`), never to `:8000`:
+```powershell
+# Quick temporary HTTPS URL for live classroom demo:
+cloudflared tunnel --url http://127.0.0.1:8001
+```
+- **Live Acceptance Check:**
+  1. On a phone over cellular data, open the Cloudflare HTTPS URL → vote in an active poll and confirm the Attendance tab blocks check-in with instructions to connect to the classroom Hotspot and scan the QR.
+  2. On a phone connected to the classroom Hotspot, scan the QR (`http://192.168.137.1:8000/...`) → select a seat and confirm the check-in appears immediately in the lecturer view.
+- **Permanent / Production Deployment Notes:** For a fixed domain, configure a named Cloudflare Tunnel + Cloudflare Access authentication before using real student data. If the portal must remain online when the lecturer's laptop is off, host the portal and database on a permanent server and run only a local Hotspot attendance gateway on the lecturer's laptop during class.
+- **Configuration Env Vars:**
+  - `SMARTCLASS_DEMO_MODE=1` (default, lecturer passcode `1234`, DB `data/runtime/teaching_tool.db`) vs `SMARTCLASS_DEMO_MODE=0` (clean production mode, requires `LECTURER_PASSCODE`, disables `/api/attendance/simulate`, DB `data/runtime/teaching_tool_prod.db` or `SMARTCLASS_DB_PATH`; existing rows in the chosen DB file are preserved across restarts).
+  - `SMARTCLASS_CLASSROOM_HOST` (`0.0.0.0`), `SMARTCLASS_CLASSROOM_PORT` (`8000`), `SMARTCLASS_PUBLIC_HOST` (`127.0.0.1`), `SMARTCLASS_PUBLIC_PORT` (`8001`), `SMARTCLASS_DISABLE_PUBLIC_LISTENER` (`0`).
+  - Optional AI / GitHub env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN`.
+
+### 3. Run the Reproducible Automated Test Suite (64 Tests — To-Do #9)
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
 ```

@@ -3083,3 +3083,40 @@ button.poll-choice-card {
         height: 240px !important;
     }
 }
+
+/* =========================================================================
+   DUAL-SURFACE PUBLIC / TUNNEL ATTENDANCE BLOCK CARD
+   ========================================================================= */
+.surface-blocked {
+    display: none !important;
+}
+
+.public-gate {
+    max-width: 720px;
+    margin: 12px auto;
+    padding: 28px 24px;
+    text-align: right;
+    border-top: 4px solid var(--amber);
+}
+
+.public-gate-badge-row {
+    margin-bottom: 12px;
+}
+
+.public-gate h2 {
+    font-size: 24px;
+    color: var(--brand-dark);
+    margin-bottom: 10px;
+}
+
+.public-gate-desc {
+    color: var(--ink-secondary);
+    line-height: 1.65;
+    margin-bottom: 20px;
+}
+
+.public-gate-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}

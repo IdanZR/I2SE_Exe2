@@ -270,7 +270,7 @@ async function refreshState() {
         }
         const data = await res.json();
         currentAppState = data;
-        updatePassiveNetworkDisplay(data.is_classroom_network, data.client_ip);
+        updatePassiveNetworkDisplay(data.is_classroom_network, data.client_ip, data.access_surface);
         renderAll();
     } catch (err) {
         console.error("State sync error:", err);
@@ -282,22 +282,32 @@ function changeQrHostMode(val) {
     refreshState();
 }
 
-function updatePassiveNetworkDisplay(isClassroomNet, clientIp) {
+function updatePassiveNetworkDisplay(isClassroomNet, clientIp, accessSurface) {
     const badge = document.getElementById("autoNetworkBadge");
     const textEl = document.getElementById("autoNetworkText");
-    const dot = badge.querySelector(".net-led");
+    const dot = badge ? badge.querySelector(".net-led") : null;
     const wizNet = document.getElementById("wizNetworkStatus");
 
+    if (accessSurface === "public") {
+        if (dot) dot.className = "net-led remote";
+        if (textEl) textEl.textContent = "גישה ציבורית (מהבית / סלולר)";
+        if (wizNet) {
+            wizNet.className = "tag tag-amber";
+            wizNet.textContent = "גישה ציבורית — לסימון נוכחות יש להתחבר ל־Hotspot בכיתה";
+        }
+        return;
+    }
+
     if (isClassroomNet) {
-        dot.className = "net-led online";
-        textEl.textContent = `רשת כיתתית (${clientIp})`;
+        if (dot) dot.className = "net-led online";
+        if (textEl) textEl.textContent = `רשת כיתתית (${clientIp})`;
         if (wizNet) {
             wizNet.className = "tag tag-green";
             wizNet.textContent = `מאומת ברשת הכיתה (${clientIp})`;
         }
     } else {
-        dot.className = "net-led remote";
-        textEl.textContent = `חיבור מרחוק (${clientIp})`;
+        if (dot) dot.className = "net-led remote";
+        if (textEl) textEl.textContent = `חיבור מרחוק (${clientIp})`;
         if (wizNet) {
             wizNet.className = "tag tag-red";
             wizNet.textContent = `רשת חיצונית (${clientIp}) — נדרש Hotspot כיתתי`;
@@ -383,6 +393,28 @@ function applyManualQrToken() {
 
 function renderAttendance(att) {
     if (!att) return;
+    const isPublicSurface = Boolean(
+        (currentAppState && currentAppState.access_surface === "public") ||
+        att.attendance_blocked_public
+    );
+    const pubNotice = document.getElementById("publicAttendanceNotice");
+    const lecWrap = document.getElementById("lecturerAttendanceContainer");
+    const stuWrap = document.getElementById("studentAttendanceContainer");
+
+    if (pubNotice) pubNotice.classList.toggle("hidden", !isPublicSurface);
+    if (lecWrap) lecWrap.classList.toggle("surface-blocked", isPublicSurface);
+    if (stuWrap) stuWrap.classList.toggle("surface-blocked", isPublicSurface);
+
+    if (isPublicSurface) {
+        document.getElementById("navAttendanceStatusDot").className = "status-led closed";
+        document.getElementById("navCourseSubtitle").textContent = att.course_name || "פורטל הקורס";
+        const pubText = document.getElementById("publicAttendanceNoticeText");
+        if (pubText && att.public_notice) {
+            pubText.textContent = att.public_notice;
+        }
+        return;
+    }
+
     const isLecturer = currentUser.role === "lecturer";
     const isOpen = Boolean(att.is_open);
 

@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=17" />
+    <link rel="stylesheet" href="/styles.css?v=18" />
 </head>
 <body>
     <!-- ====================================================================
@@ -243,8 +243,34 @@
                  ============================================================ -->
             <section id="tab-attendance" class="tab-pane active">
 
+                <!-- PUBLIC / REMOTE SURFACE NOTICE (Shown when accessed via Public Tunnel / Home / Cellular) -->
+                <div id="publicAttendanceNotice" class="card public-gate hidden">
+                    <div class="public-gate-badge-row">
+                        <span class="tag tag-amber">גישה ציבורית — מהבית או מסלולר</span>
+                    </div>
+                    <h2>נוכחות זמינה רק מרשת ה־Hotspot בכיתה</h2>
+                    <p id="publicAttendanceNoticeText" class="public-gate-desc">
+                        אתם מחוברים דרך הכתובת הציבורית של הקורס. דיון, סקרים, סיכומי הרצאות וסקירת מטלות זמינים כאן כרגיל בזמן אמת.
+                        לסימון נוכחות או לניהול נוכחות יש להתחבר ל־Hotspot הכיתתי ולסרוק את קוד ה־QR המוצג על המסך בכיתה.
+                    </p>
+                    <div class="public-gate-actions">
+                        <button type="button" class="btn btn-primary btn-touch" onclick="switchTab('tab-polls')">
+                            מעבר לסקר הפעיל
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-touch" onclick="switchTab('tab-comments')">
+                            דיון ושאלות הקורס
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-touch" onclick="switchTab('tab-summaries')">
+                            סיכומי הרצאות
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-touch" onclick="switchTab('tab-homework')">
+                            סקירת מטלות
+                        </button>
+                    </div>
+                </div>
+
                 <!-- LECTURER VIEW (Lecturer Only: 3-Signal 1280x720 Layout + Projector Mode) -->
-                <div class="lecturer-only role-hidden">
+                <div id="lecturerAttendanceContainer" class="lecturer-only role-hidden">
                     <!-- Executive Status & Metrics Bar -->
                     <div class="toolbar-strip">
                         <div class="toolbar-cluster">
@@ -1015,6 +1041,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=17"></script>
+    <script src="/app.js?v=18"></script>
 </body>
 </html>

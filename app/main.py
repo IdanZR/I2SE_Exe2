@@ -54,8 +54,10 @@ class ApplicationContext:
         demo_mode: Optional[bool] = None,
         require_qr_token: bool = True,
         require_roster_membership: bool = True,
+        classroom_port: int = 8000,
     ) -> None:
         self.allow_test_ip_headers = allow_test_ip_headers
+        self.classroom_port = int(classroom_port)
         if demo_mode is None:
             env_demo = os.environ.get("SMARTCLASS_DEMO_MODE", "1").strip().lower()
             self.demo_mode = env_demo not in ("0", "false", "no")
@@ -119,12 +121,36 @@ class ApplicationContext:
 
 
 class BaseAPIHandler(tornado.web.RequestHandler):
-    """Base JSON handler with server-authoritative session verification and strict IP inspection."""
+    """Base JSON handler with server-authoritative session verification and strict surface/IP inspection."""
 
     SESSION_COOKIE_NAME = "smartclass_session"
+    PUBLIC_ATTENDANCE_ERROR = (
+        "דיווח וניהול נוכחות זמינים רק דרך רשת ה-Hotspot בכיתה. "
+        "יש להתחבר ל-Hotspot הכיתתי ולסרוק את קוד ה-QR המוצג בכיתה."
+    )
 
-    def initialize(self, ctx: ApplicationContext) -> None:
+    def initialize(self, ctx: ApplicationContext, surface: str = "classroom") -> None:
         self.ctx = ctx
+        self.surface = surface if surface in ("classroom", "public") else "classroom"
+
+    @property
+    def is_public_surface(self) -> bool:
+        return self.surface == "public"
+
+    def require_classroom_surface(self) -> bool:
+        """Strictly reject attendance/roster requests arriving via the public/tunnel listener."""
+        if self.is_public_surface:
+            self.write_json(
+                {
+                    "ok": False,
+                    "code": "attendance_classroom_only",
+                    "access_surface": "public",
+                    "error": self.PUBLIC_ATTENDANCE_ERROR,
+                },
+                status=403,
+            )
+            return False
+        return True
 
     def set_default_headers(self) -> None:
         self.set_header("Access-Control-Allow-Origin", "*")
@@ -380,10 +406,29 @@ class LecturerAuthHandler(BaseAPIHandler):
 # GLOBAL STATE & CACHED PHOTO IMAGE HANDLERS
 # =====================================================================
 
+class PublicAttendanceBlockedHandler(BaseAPIHandler):
+    """Dedicated 403 guard mounted on all attendance & roster routes of the public/tunnel listener."""
+
+    def get(self, *args: Any, **kwargs: Any) -> None:
+        self.require_classroom_surface()
+
+    def post(self, *args: Any, **kwargs: Any) -> None:
+        self.require_classroom_surface()
+
+    def put(self, *args: Any, **kwargs: Any) -> None:
+        self.require_classroom_surface()
+
+    def delete(self, *args: Any, **kwargs: Any) -> None:
+        self.require_classroom_surface()
+
+
 class StateHandler(BaseAPIHandler):
     """
     GET /api/state — Return lightweight role-scoped state (< 4 KB; no embedded base64 photo).
-    Students receive only their own attendance status (never other students' roster PII).
+    - Classroom listener: full Lecturer state or privacy-scoped Student state.
+    - Public/Tunnel listener: ALWAYS marks is_classroom_network=False (never trusts tunnel 127.0.0.1)
+      and strips classroom photo, face boxes, QR code, session token, and roster PII, while keeping
+      Discussion, Polls, Lecture Summaries, and Homework Reviews live and synchronized!
     """
 
     def get(self) -> None:
@@ -395,18 +440,36 @@ class StateHandler(BaseAPIHandler):
         viewer_email = session.email
         viewer_role = session.role
 
-        if viewer_role == "lecturer":
+        if self.is_public_surface:
+            attendance_payload = {
+                "access_surface": "public",
+                "attendance_blocked_public": True,
+                "course_name": self.ctx.roster_service.course_name,
+                "is_open": False,
+                "photo_url": "",
+                "detected_boxes": [],
+                "qr_svg": "",
+                "qr_url": "",
+                "session_id": "",
+                "session_token": "",
+                "roster": [],
+                "check_ins": [],
+                "public_notice": self.PUBLIC_ATTENDANCE_ERROR,
+            }
+            is_classroom_net = False
+        elif viewer_role == "lecturer":
             qr_host_override = self.get_argument("qr_host", default="").strip()
             host_header = self.request.host or ""
             ips = self.ctx.network_guard.detect_host_lan_ips()
             pref_ip = ips.get("preferred_qr_ip", ips["lan_ip"])
+            c_port = self.ctx.classroom_port
 
             if qr_host_override:
                 effective_host = (
-                    qr_host_override if ":" in qr_host_override else f"{qr_host_override}:8000"
+                    qr_host_override if ":" in qr_host_override else f"{qr_host_override}:{c_port}"
                 )
             elif not host_header or host_header.startswith("127.") or host_header.startswith("localhost"):
-                effective_host = f"{pref_ip}:8000"
+                effective_host = f"{pref_ip}:{c_port}"
             else:
                 effective_host = host_header
 
@@ -416,17 +479,20 @@ class StateHandler(BaseAPIHandler):
                 f"&token={self.ctx.attendance_service.session_token}"
             )
             attendance_payload = self.ctx.attendance_service.get_session_state(base_url=base_url)
+            is_classroom_net = self.ctx.network_guard.is_classroom_network(client_ip)
         else:
             attendance_payload = self.ctx.attendance_service.get_student_session_state(
                 student_name=session.full_name,
                 student_email=session.email,
                 student_id=session.student_id,
             )
+            is_classroom_net = self.ctx.network_guard.is_classroom_network(client_ip)
 
         self.write_json({
             "demo_mode": self.ctx.demo_mode,
-            "client_ip": client_ip,
-            "is_classroom_network": self.ctx.network_guard.is_classroom_network(client_ip),
+            "access_surface": self.surface,
+            "client_ip": "public-tunnel" if self.is_public_surface else client_ip,
+            "is_classroom_network": is_classroom_net,
             "attendance": attendance_payload,
             "comments": self.ctx.engagement_service.list_comments(
                 viewer_email=viewer_email, viewer_role=viewer_role
@@ -443,10 +509,12 @@ class StateHandler(BaseAPIHandler):
 class AttendancePhotoImageHandler(BaseAPIHandler):
     """
     GET /api/attendance/photo_image — Stream the classroom JPEG separately with HTTP caching.
-    Students may only fetch the photo while attendance is OPEN; Lecturers may always view it.
+    Blocked on the public/tunnel surface. On classroom surface: Students may only fetch while OPEN.
     """
 
     def get(self) -> None:
+        if not self.require_classroom_surface():
+            return
         session = self.require_auth()
         if session is None:
             return
@@ -1369,53 +1437,75 @@ class NoCacheStaticFileHandler(tornado.web.StaticFileHandler):
         self.set_header("Expires", "0")
 
 
-def create_app(ctx: Optional[ApplicationContext] = None) -> tornado.web.Application:
+def create_app(
+    ctx: Optional[ApplicationContext] = None,
+    surface: str = "classroom",
+) -> tornado.web.Application:
+    """
+    Build a Tornado Application bound to either:
+    - surface='classroom': Full classroom/Hotspot listener (Attendance + QR + Roster + Course Modules)
+    - surface='public': Public/Cloudflare Tunnel listener (Discussion, Polls, Summaries, Homework ONLY;
+      all Attendance/Roster routes return 403 and /api/state omits classroom photo, QR, and roster PII).
+    """
+    if surface not in ("classroom", "public"):
+        raise ValueError(f"Unsupported surface: {surface!r}")
+
     if ctx is None:
         env_demo = os.environ.get("SMARTCLASS_DEMO_MODE", "1").strip().lower()
         is_demo = env_demo not in ("0", "false", "no")
+        classroom_port = int(os.environ.get("SMARTCLASS_CLASSROOM_PORT", "8000"))
         app_ctx = ApplicationContext(
             initial_open=False,
             db_path=resolve_runtime_db_path(demo_mode=is_demo),
             demo_mode=is_demo,
+            classroom_port=classroom_port,
         )
     else:
         app_ctx = ctx
+
+    handler_kwargs = {"ctx": app_ctx, "surface": surface}
+    is_public = surface == "public"
+
+    def att_route(pattern: str, classroom_handler: Any) -> tuple[str, Any, Dict[str, Any]]:
+        target = PublicAttendanceBlockedHandler if is_public else classroom_handler
+        return (pattern, target, handler_kwargs)
+
     return tornado.web.Application([
-        (r"/api/state", StateHandler, {"ctx": app_ctx}),
-        (r"/api/auth/login", UserLoginHandler, {"ctx": app_ctx}),
-        (r"/api/auth/me", AuthMeHandler, {"ctx": app_ctx}),
-        (r"/api/auth/logout", UserLogoutHandler, {"ctx": app_ctx}),
-        (r"/api/auth/lecturer", LecturerAuthHandler, {"ctx": app_ctx}),
-        (r"/api/roster/upload", RosterUploadHandler, {"ctx": app_ctx}),
-        (r"/api/roster/add", RosterAddStudentHandler, {"ctx": app_ctx}),
-        (r"/api/roster/remove", RosterRemoveStudentHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/start", AttendanceStartHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/toggle", AttendanceToggleOpenHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/photo", AttendancePhotoHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/photo_image", AttendancePhotoImageHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/checkin", AttendanceCheckInHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/revoke", AttendanceRevokeHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/cancel_self", AttendanceCancelSelfHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/manual_mark", AttendanceManualMarkHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/simulate", AttendanceSimulateHandler, {"ctx": app_ctx}),
-        (r"/api/attendance/export", AttendanceExportHandler, {"ctx": app_ctx}),
-        (r"/api/comments", CommentsHandler, {"ctx": app_ctx}),
-        (r"/api/comments/upvote", CommentUpvoteHandler, {"ctx": app_ctx}),
-        (r"/api/comments/edit", CommentEditHandler, {"ctx": app_ctx}),
-        (r"/api/comments/delete", CommentDeleteHandler, {"ctx": app_ctx}),
-        (r"/api/comments/resolve", CommentResolveHandler, {"ctx": app_ctx}),
-        (r"/api/polls", PollsHandler, {"ctx": app_ctx}),
-        (r"/api/polls/vote", PollVoteHandler, {"ctx": app_ctx}),
-        (r"/api/polls/toggle_status", PollToggleStatusHandler, {"ctx": app_ctx}),
-        (r"/api/polls/reset", PollResetHandler, {"ctx": app_ctx}),
-        (r"/api/polls/delete", PollDeleteHandler, {"ctx": app_ctx}),
-        (r"/api/video/summarize", VideoSummaryHandler, {"ctx": app_ctx}),
-        (r"/api/video/edit", VideoSummaryEditHandler, {"ctx": app_ctx}),
-        (r"/api/video/delete", VideoSummaryDeleteHandler, {"ctx": app_ctx}),
-        (r"/api/homework/review", HomeworkReviewHandler, {"ctx": app_ctx}),
-        (r"/api/homework/delete", HomeworkDeleteHandler, {"ctx": app_ctx}),
-        (r"/api/homework/batch", HomeworkBatchHandler, {"ctx": app_ctx}),
-        (r"/api/homework/export", HomeworkExportHandler, {"ctx": app_ctx}),
+        (r"/api/state", StateHandler, handler_kwargs),
+        (r"/api/auth/login", UserLoginHandler, handler_kwargs),
+        (r"/api/auth/me", AuthMeHandler, handler_kwargs),
+        (r"/api/auth/logout", UserLogoutHandler, handler_kwargs),
+        (r"/api/auth/lecturer", LecturerAuthHandler, handler_kwargs),
+        att_route(r"/api/roster/upload", RosterUploadHandler),
+        att_route(r"/api/roster/add", RosterAddStudentHandler),
+        att_route(r"/api/roster/remove", RosterRemoveStudentHandler),
+        att_route(r"/api/attendance/start", AttendanceStartHandler),
+        att_route(r"/api/attendance/toggle", AttendanceToggleOpenHandler),
+        att_route(r"/api/attendance/photo", AttendancePhotoHandler),
+        att_route(r"/api/attendance/photo_image", AttendancePhotoImageHandler),
+        att_route(r"/api/attendance/checkin", AttendanceCheckInHandler),
+        att_route(r"/api/attendance/revoke", AttendanceRevokeHandler),
+        att_route(r"/api/attendance/cancel_self", AttendanceCancelSelfHandler),
+        att_route(r"/api/attendance/manual_mark", AttendanceManualMarkHandler),
+        att_route(r"/api/attendance/simulate", AttendanceSimulateHandler),
+        att_route(r"/api/attendance/export", AttendanceExportHandler),
+        (r"/api/comments", CommentsHandler, handler_kwargs),
+        (r"/api/comments/upvote", CommentUpvoteHandler, handler_kwargs),
+        (r"/api/comments/edit", CommentEditHandler, handler_kwargs),
+        (r"/api/comments/delete", CommentDeleteHandler, handler_kwargs),
+        (r"/api/comments/resolve", CommentResolveHandler, handler_kwargs),
+        (r"/api/polls", PollsHandler, handler_kwargs),
+        (r"/api/polls/vote", PollVoteHandler, handler_kwargs),
+        (r"/api/polls/toggle_status", PollToggleStatusHandler, handler_kwargs),
+        (r"/api/polls/reset", PollResetHandler, handler_kwargs),
+        (r"/api/polls/delete", PollDeleteHandler, handler_kwargs),
+        (r"/api/video/summarize", VideoSummaryHandler, handler_kwargs),
+        (r"/api/video/edit", VideoSummaryEditHandler, handler_kwargs),
+        (r"/api/video/delete", VideoSummaryDeleteHandler, handler_kwargs),
+        (r"/api/homework/review", HomeworkReviewHandler, handler_kwargs),
+        (r"/api/homework/delete", HomeworkDeleteHandler, handler_kwargs),
+        (r"/api/homework/batch", HomeworkBatchHandler, handler_kwargs),
+        (r"/api/homework/export", HomeworkExportHandler, handler_kwargs),
         (
             r"/(.*)",
             NoCacheStaticFileHandler,
@@ -1424,16 +1514,62 @@ def create_app(ctx: Optional[ApplicationContext] = None) -> tornado.web.Applicat
     ])
 
 
-def main(port: int = 8000) -> None:
-    app = create_app()
-    app.listen(port, address="0.0.0.0")
+def create_dual_apps(
+    ctx: Optional[ApplicationContext] = None,
+) -> tuple[ApplicationContext, tornado.web.Application, tornado.web.Application]:
+    """Create both Classroom and Public Tornado applications sharing ONE ApplicationContext & SQLite DB."""
+    if ctx is None:
+        env_demo = os.environ.get("SMARTCLASS_DEMO_MODE", "1").strip().lower()
+        is_demo = env_demo not in ("0", "false", "no")
+        classroom_port = int(os.environ.get("SMARTCLASS_CLASSROOM_PORT", "8000"))
+        shared_ctx = ApplicationContext(
+            initial_open=False,
+            db_path=resolve_runtime_db_path(demo_mode=is_demo),
+            demo_mode=is_demo,
+            classroom_port=classroom_port,
+        )
+    else:
+        shared_ctx = ctx
+
+    classroom_app = create_app(ctx=shared_ctx, surface="classroom")
+    public_app = create_app(ctx=shared_ctx, surface="public")
+    return shared_ctx, classroom_app, public_app
+
+
+def main(
+    port: Optional[int] = None,
+    public_port: Optional[int] = None,
+) -> None:
+    classroom_host = os.environ.get("SMARTCLASS_CLASSROOM_HOST", "0.0.0.0").strip() or "0.0.0.0"
+    classroom_port = int(port if port is not None else os.environ.get("SMARTCLASS_CLASSROOM_PORT", "8000"))
+    pub_host = os.environ.get("SMARTCLASS_PUBLIC_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    pub_port = int(public_port if public_port is not None else os.environ.get("SMARTCLASS_PUBLIC_PORT", "8001"))
+    disable_public = os.environ.get("SMARTCLASS_DISABLE_PUBLIC_LISTENER", "0").strip().lower() in ("1", "true", "yes")
+
+    env_demo = os.environ.get("SMARTCLASS_DEMO_MODE", "1").strip().lower()
+    is_demo = env_demo not in ("0", "false", "no")
+    shared_ctx = ApplicationContext(
+        initial_open=False,
+        db_path=resolve_runtime_db_path(demo_mode=is_demo),
+        demo_mode=is_demo,
+        classroom_port=classroom_port,
+    )
+    _, classroom_app, public_app = create_dual_apps(ctx=shared_ctx)
+
+    classroom_app.listen(classroom_port, address=classroom_host)
+    if not disable_public:
+        public_app.listen(pub_port, address=pub_host)
+
     ips = NetworkGuard.detect_host_lan_ips()
-    print("=" * 68, flush=True)
-    print("[OK] I2SE Ex2 - KISS Web-Based Teaching Tool is RUNNING!", flush=True)
-    print(f"   * Local Lecturer Dashboard : http://127.0.0.1:{port}", flush=True)
-    print(f"   * Classroom Hotspot URL    : http://{ips['hotspot_ip']}:{port}", flush=True)
-    print(f"   * Local Network URL        : http://{ips['lan_ip']}:{port}", flush=True)
-    print("=" * 68, flush=True)
+    print("=" * 72, flush=True)
+    print("[OK] I2SE Ex2 - KISS Web-Based Teaching Tool is RUNNING (Dual-Surface)!", flush=True)
+    print(f"   * Classroom Lecturer Local : http://127.0.0.1:{classroom_port}", flush=True)
+    print(f"   * Classroom Hotspot (QR)   : http://{ips['hotspot_ip']}:{classroom_port}", flush=True)
+    print(f"   * Classroom LAN URL        : http://{ips['lan_ip']}:{classroom_port}", flush=True)
+    if not disable_public:
+        print(f"   * Public / Remote Origin   : http://{pub_host}:{pub_port} (Attendance blocked -> 403)", flush=True)
+        print(f"   * Cloudflare Quick Tunnel  : cloudflared tunnel --url http://{pub_host}:{pub_port}", flush=True)
+    print("=" * 72, flush=True)
     tornado.ioloop.IOLoop.current().start()
 
 
