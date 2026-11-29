@@ -1022,15 +1022,34 @@ class VideoSummaryHandler(BaseAPIHandler):
     def post(self) -> None:
         if self.require_lecturer() is None:
             return
-        body = self.get_json_body()
         try:
-            title = body.get("title", "הרצאה מוקלטת (Zoom / Classroom)")
-            transcript_text = body.get("transcript_text", "")
-            if body.get("use_sample_transcript"):
-                transcript_text = (DATA_DIR / "sample_zoom_transcript.txt").read_text(encoding="utf-8")
-            summary = self.ctx.llm_service.summarize_transcript(
-                title=title, transcript_text=transcript_text
-            )
+            # Support direct multipart upload of video/audio recordings (.mp4/.webm/.mp3/.wav) or transcript files
+            uploaded_list = self.request.files.get("media") or self.request.files.get("file")
+            if uploaded_list:
+                uploaded = uploaded_list[0]
+                filename = (uploaded.get("filename") or "recording").strip()
+                raw_bytes = uploaded["body"]
+                content_type = (uploaded.get("content_type") or "").strip()
+                title = self.get_body_argument("title", default="").strip() or filename.rsplit(".", 1)[0]
+                if filename.lower().endswith((".txt", ".vtt", ".srt")):
+                    text = raw_bytes.decode("utf-8-sig", errors="replace")
+                    summary = self.ctx.llm_service.summarize_transcript(title=title, transcript_text=text)
+                else:
+                    summary = self.ctx.llm_service.summarize_media(
+                        title=title,
+                        media_bytes=raw_bytes,
+                        mime_type=content_type,
+                        filename=filename,
+                    )
+            else:
+                body = self.get_json_body()
+                title = body.get("title", "הרצאה מוקלטת (Zoom / Classroom)")
+                transcript_text = body.get("transcript_text", "")
+                if body.get("use_sample_transcript"):
+                    transcript_text = (DATA_DIR / "sample_zoom_transcript.txt").read_text(encoding="utf-8")
+                summary = self.ctx.llm_service.summarize_transcript(
+                    title=title, transcript_text=transcript_text
+                )
             self.ctx.persist()
             self.write_json({
                 "ok": True,

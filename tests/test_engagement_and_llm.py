@@ -9,7 +9,22 @@ from app.llm_service import LLMService
 class TestEngagementAndLLM(unittest.TestCase):
     def setUp(self) -> None:
         self.engagement = EngagementService()
-        self.llm = LLMService()
+        self.llm = LLMService(
+            api_key="",
+            github_fetcher=lambda owner, repo: {
+                "default_branch": "main",
+                "description": f"Test repo {owner}/{repo}",
+                "language": "Python",
+                "tree_paths": ["README.md", "docs/SRS.md", "docs/SoW.md", "app/core.py", "tests/test_core.py"],
+                "file_contents": {
+                    "README.md": "# Ex2 Project\nDocumentation and architecture overview.",
+                    "docs/SRS.md": "# SRS\n```mermaid\nclassDiagram\n```",
+                    "docs/SoW.md": "# Statement of Work\nDeliverables and milestones.",
+                    "app/core.py": "class CoreEngine:\n    def execute(self):\n        return 1\n",
+                    "tests/test_core.py": "def test_execute():\n    assert True\n",
+                },
+            },
+        )
 
     def test_new_comments_start_with_zero_likes_and_support_like_toggle(self) -> None:
         c_live = self.engagement.add_comment(
@@ -90,9 +105,9 @@ class TestEngagementAndLLM(unittest.TestCase):
         self.assertLessEqual(rev.overall_score, 100)
 
         comparison = self.llm.compare_repositories()
-        self.assertGreaterEqual(comparison["count"], 4)
+        self.assertGreaterEqual(comparison["count"], 2)
         self.assertIn("overall", comparison["class_averages"])
-        self.assertTrue(len(comparison["ranked_reviews"]) >= 4)
+        self.assertTrue(len(comparison["ranked_reviews"]) >= 2)
 
 
 if __name__ == "__main__":

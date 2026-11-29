@@ -1666,6 +1666,38 @@ function loadTranscriptFile(event) {
     reader.readAsText(file, "UTF-8");
 }
 
+async function uploadMediaRecording(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const title =
+        document.getElementById("videoTitleInput").value.trim() ||
+        file.name.replace(/\.[^.]+$/, "");
+    const formData = new FormData();
+    formData.append("media", file);
+    formData.append("title", title);
+    const headers = sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
+    showToast(`מעבד הקלטת מדיה (${file.name})...`);
+    try {
+        const res = await fetch("/api/video/summarize", {
+            method: "POST",
+            headers,
+            body: formData,
+        });
+        const data = await res.json();
+        if (data.ok) {
+            toggleSummaryGenerator(false);
+            currentAppState.summaries = data.summaries;
+            renderSummaries(data.summaries);
+            showToast(`הקלטת "${file.name}" תומללה וסוכמה בהצלחה.`);
+        } else {
+            showToast(data.error || "שגיאה בעיבוד קובץ המדיה", "error");
+        }
+    } catch (err) {
+        showToast("שגיאת תקשורת בעת העלאת קובץ המדיה", "error");
+    }
+    event.target.value = "";
+}
+
 function toggleEditSummary(summaryId) {
     editingSummaryId = editingSummaryId === summaryId ? null : summaryId;
     if (currentAppState) renderSummaries(currentAppState.summaries);
@@ -1946,6 +1978,17 @@ function openHomeworkDetailModal(repoUrl) {
     if (!item) return;
 
     document.getElementById("hwDetailTitle").textContent = `דו"ח סקירת עומק — ${item.student_name}`;
+    const filesList = (item.files_inspected || []).length
+        ? `<div class="summary-col" style="margin-bottom:10px;">
+                <div class="summary-col-title">קבצים שנקראו בפועל מהמאגר (${item.files_inspected.length})</div>
+                <div class="dir-ltr" style="font-size:12px; color:var(--muted); line-height:1.6;">
+                    ${item.files_inspected.map((f) => `<code>${f}</code>`).join(" · ")}
+                </div>
+           </div>`
+        : "";
+    const engineMeta = item.analysis_engine
+        ? `<div class="card-sub" style="margin-bottom:10px;">מנוע ניתוח: <strong>${item.analysis_engine}</strong> · ${item.architecture_notes || ""}</div>`
+        : "";
     document.getElementById("hwDetailBody").innerHTML = `
         <div class="hw-detail-scores">
             <div class="hw-detail-box"><span>ציון משוקלל</span><strong>${item.overall_score}</strong></div>
@@ -1953,7 +1996,9 @@ function openHomeworkDetailModal(repoUrl) {
             <div class="hw-detail-box"><span>תיעוד</span><strong>${item.docs_score}</strong></div>
             <div class="hw-detail-box"><span>בדיקות</span><strong>${item.tests_score}</strong></div>
         </div>
+        ${engineMeta}
         <div class="callout-strip" style="margin-bottom:12px;">${item.summary}</div>
+        ${filesList}
         <div class="summary-col" style="margin-bottom:10px;">
             <div class="summary-col-title">נקודות חוזקה שאותרו</div>
             <ul>${item.strengths.map((s) => `<li>${s}</li>`).join("")}</ul>

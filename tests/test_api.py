@@ -12,6 +12,19 @@ from app.main import ApplicationContext, create_app
 class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
     def get_app(self):
         self.ctx = ApplicationContext(initial_open=False, allow_test_ip_headers=True)
+        # Provide deterministic local repo fetcher for offline API tests
+        self.ctx.llm_service._github_fetcher = lambda owner, repo: {
+            "default_branch": "main",
+            "description": f"Mocked repo {owner}/{repo}",
+            "language": "Python",
+            "tree_paths": ["README.md", "docs/SRS.md", "app/service.py", "tests/test_service.py"],
+            "file_contents": {
+                "README.md": "# Project\nOverview of the assignment solution and architecture.",
+                "docs/SRS.md": "# Software Requirements Specification\n```mermaid\nclassDiagram\n```",
+                "app/service.py": "class HomeworkService:\n    def run(self):\n        return True\n",
+                "tests/test_service.py": "def test_run():\n    assert True\n",
+            },
+        }
         return create_app(self.ctx)
 
     def _login(self, first_name: str, last_name: str, email: str, passcode: str = "", is_lecturer: bool = False):

@@ -773,14 +773,20 @@
                         </div>
 
                         <div class="field">
-                            <div class="row-between" style="margin-bottom:4px;">
-                                <label for="videoTranscriptInput" style="margin-bottom:0;">תמלול ההקלטה (או העלאת קובץ תמלול)</label>
-                                <label class="link-btn" style="cursor:pointer;">
-                                    העלאת קובץ .txt / .vtt / .srt
-                                    <input type="file" accept=".txt,.vtt,.srt" hidden onchange="loadTranscriptFile(event)" />
-                                </label>
+                            <div class="row-between" style="margin-bottom:4px; gap:8px; flex-wrap:wrap;">
+                                <label for="videoTranscriptInput" style="margin-bottom:0;">תמלול ההקלטה או העלאת קובץ תמלול / וידאו / אודיו</label>
+                                <div class="btn-group">
+                                    <label class="link-btn" style="cursor:pointer;">
+                                        העלאת תמלול (.txt / .vtt / .srt)
+                                        <input type="file" accept=".txt,.vtt,.srt" hidden onchange="loadTranscriptFile(event)" />
+                                    </label>
+                                    <label class="link-btn" style="cursor:pointer;">
+                                        העלאת וידאו / אודיו (.mp4 / .mp3 / .wav)
+                                        <input type="file" accept="video/*,audio/*,.mp4,.webm,.mp3,.wav,.m4a" hidden onchange="uploadMediaRecording(event)" />
+                                    </label>
+                                </div>
                             </div>
-                            <textarea id="videoTranscriptInput" rows="4" class="input composer-textarea" placeholder="הדבק תמלול הקלטת זום או טען קובץ תמלול..."></textarea>
+                            <textarea id="videoTranscriptInput" rows="4" class="input composer-textarea" placeholder="הדבק תמלול הקלטת זום, טען קובץ כתוביות (.vtt/.srt) או העלה קובץ וידאו/אודיו..."></textarea>
                         </div>
 
                         <div class="composer-footer">
@@ -934,6 +940,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=10"></script>
+    <script src="/app.js?v=11"></script>
 </body>
 </html>

@@ -133,10 +133,25 @@ class SQLiteStore:
                     improvements_json TEXT NOT NULL,
                     summary TEXT NOT NULL,
                     architecture_notes TEXT NOT NULL,
-                    submitted_by_email TEXT NOT NULL
+                    submitted_by_email TEXT NOT NULL,
+                    files_inspected_json TEXT NOT NULL DEFAULT '[]',
+                    analysis_engine TEXT NOT NULL DEFAULT 'GitHub REST API + Static AST Code Analyzer'
                 );
                 """
             )
+            # Safe migration for existing databases created prior to Sprint 4
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(homework_reviews)").fetchall()
+            }
+            if "files_inspected_json" not in cols:
+                conn.execute(
+                    "ALTER TABLE homework_reviews ADD COLUMN files_inspected_json TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "analysis_engine" not in cols:
+                conn.execute(
+                    "ALTER TABLE homework_reviews ADD COLUMN analysis_engine TEXT NOT NULL DEFAULT 'GitHub REST API + Static AST Code Analyzer'"
+                )
 
     def has_persisted_state(self) -> bool:
         with self._lock, self._connect() as conn:
@@ -287,8 +302,8 @@ class SQLiteStore:
                 INSERT INTO homework_reviews (
                     repo_url, student_name, oop_score, docs_score, tests_score,
                     overall_score, strengths_json, improvements_json, summary,
-                    architecture_notes, submitted_by_email
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    architecture_notes, submitted_by_email, files_inspected_json, analysis_engine
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -303,6 +318,8 @@ class SQLiteStore:
                         r.summary,
                         r.architecture_notes,
                         r.submitted_by_email,
+                        json.dumps(r.files_inspected, ensure_ascii=False),
+                        r.analysis_engine,
                     )
                     for r in llm._reviews.values()
                 ],
@@ -428,7 +445,9 @@ class SQLiteStore:
                     summary=row["summary"],
                     architecture_notes=row["architecture_notes"],
                     submitted_by_email=row["submitted_by_email"],
+                    files_inspected=json.loads(row["files_inspected_json"] or "[]"),
+                    analysis_engine=row["analysis_engine"] or "GitHub REST API + Static AST Code Analyzer",
                 )
-                llm._reviews[rev.repo_url] = rev
+                llm._reviews[rev.repo_url.lower()] = rev
 
             return True

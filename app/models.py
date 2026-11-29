@@ -167,7 +167,7 @@ class LectureSummary:
 
 @dataclass
 class RepoReviewResult:
-    """Deep LLM evaluation of a student's homework repository."""
+    """Deep code & documentation evaluation of a student's GitHub homework repository."""
 
     repo_url: str
     student_name: str
@@ -180,6 +180,8 @@ class RepoReviewResult:
     summary: str
     architecture_notes: str = ""
     submitted_by_email: str = ""
+    files_inspected: List[str] = field(default_factory=list)
+    analysis_engine: str = "GitHub REST API + Static AST Code Analyzer"
 
     def to_dict(self, viewer_email: str = "", viewer_role: str = "student") -> Dict[str, Any]:
         data = asdict(self)
