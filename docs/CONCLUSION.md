@@ -7,17 +7,18 @@
 We designed, documented, tested, and composed a unified **KISS Web-Based Teaching Tool** addressing all five pedagogical requirements and all 12 assignment To-Do items:
 
 1. **Dynamic, Spoof-Resistant Attendance (Feature 1 — Primary):**
-   - **Dynamic Course Roster (`RosterService`):** Supports uploading any `CSV` / Excel student list for any course at runtime (verified across multiple courses and schemas, never hardcoded to one fixed class).
-   - **Physical Classroom Network Gate (`NetworkGuard`):** By pairing the lecturer's laptop **Mobile Hotspot (`192.168.137.0/24`)** with per-endpoint access control, only students physically inside the classroom (within the ~15–20m Hotspot range) can check in via the projected QR code—blocking spoofing attempts from both home and the campus cafeteria.
-   - **Automated AI Photo Headcount & Seat Box Claiming (`HeadcountService` & `AttendanceService`):** Tested on the real Ariel University classroom photograph ($2000 \times 1500\text{ px}$), accurately detecting and numbering all **36 students (`#1 .. #36`)** across 5 seating rows in $<100\text{ ms}$. Students click directly on their numbered box on the photo to claim their seat, and the system cross-validates $N_{\text{reported}}$ vs. $N_{\text{counted}}$, flags seat collisions, and exports a clean UTF-8 BOM Excel/CSV spreadsheet.
-2. **Hybrid Access Architecture (Classroom vs. Home):**
-   - Solved the architectural tension between strict physical attendance and remote learning: while `/api/attendance/checkin` enforces the classroom Hotspot gate, **Feature 5 (Homework Deep Review)**, **Feature 4 (Lecture Video Summary)**, and **Feature 2 (Offline Comments)** remain 100% open to students working from home.
+   - **Dynamic Course Roster (`RosterService`):** Supports uploading any `CSV` / Excel student list for any course at runtime, plus adding/removing individual students.
+   - **Physical Classroom Network Gate (`NetworkGuard`) & ISO/IEC 18004 QR Code (`qr_encoder.py`):** Pairs the lecturer's classroom Hotspot/LAN (`192.168.137.0/24` / active LAN IP) with real Reed-Solomon scannable QR codes and a lecturer-controlled open/close attendance gate.
+   - **Automated AI Photo Headcount & 3-Step Student Wizard (`HeadcountService` & `AttendanceService`):** Tested on the real Ariel University classroom photograph ($2000 \times 1500\text{ px}$), accurately detecting and placing clean non-overlapping pins on all **36 students (`#1 .. #36`)** across 5 seating rows. Students complete a 3-step verification wizard with a live `<canvas>` zoomed-in portrait crop to confirm their seat, while lecturers can revoke check-ins, manually mark students present, resolve collisions, and export a clean UTF-8 BOM Excel/CSV spreadsheet.
+2. **Hybrid Access Architecture & RBAC (`SYSTEM_LOGIC_SPEC.md`):**
+   - Solved the architectural tension between strict physical attendance and remote learning: while `/api/attendance/checkin` enforces the classroom Hotspot gate, **Feature 5 (Homework Deep Review)**, **Feature 4 (Lecture Video Summary)**, and **Feature 2 (Offline Comments)** remain 100% open from home.
+   - Full role-based access control (`X-User-Email`, `X-User-Role`) separates the dedicated Login screen, Student view, and Lecturer management controls across every endpoint.
 3. **Real-Time & Offline Engagement (Features 2 & 3):**
-   - Implemented an upvoted (`+1`) Q&A and suggestions board (supporting both named and anonymous submissions, live and offline) alongside instant **in-app KISS Polls** that appear directly inside the student web interface with live bar charts.
+   - Implemented an academic Q&A discussion board (vertical upvote rail starting at `0` likes, toggleable single like per user, search/category filters, author/lecturer edit & delete, pinning, and official lecturer replies) alongside Slido-style **in-app KISS Polls** supporting vote switching, vote cancellation, poll locking/reopening, vote reset, deletion, and poll history.
 4. **LLM Pedagogical Intelligence (Features 4 & 5):**
-   - Built structured lecture transcript summarization and multi-repository homework deep review with side-by-side cohort comparison across OOP/OOD architecture, SRS/SoW documentation, and testing coverage.
+   - Built structured lecture transcript summarization (supporting `.txt`/`.vtt`/`.srt` file upload, lecturer editing/deletion, and Markdown study-sheet export) and multi-repository homework deep review (supporting single repo analysis, lecturer CSV batch evaluation, detailed score modal, deletion, and ranked CSV export).
 5. **Complete Traceability & Verification:**
-   - All 18 automated unit and end-to-end API tests (`tests/`) pass in `< 0.8s`, directly verifying every class defined in the UML Class Diagrams (`docs/ARCHITECTURE.md`).
+   - All **26 automated unit & HTTP integration tests** (`tests/`) pass in `< 2s`, supplemented by 78 edge-case stress checks verifying every class defined in [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) and [`docs/SYSTEM_LOGIC_SPEC.md`](SYSTEM_LOGIC_SPEC.md).
 
 ---
 

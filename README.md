@@ -71,8 +71,9 @@ To support both strict physical attendance verification in the classroom and ful
 | **5** | Software Requirements Specification (SRS) | [`docs/SRS.md`](docs/SRS.md) |
 | **6** | Main Use Cases (Client Stories) | [`docs/USE_CASES.md`](docs/USE_CASES.md) |
 | **7 & 8** | Main Software Components, Class Diagrams & Sequence Diagrams | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| **9** | Testing Strategy (mapped to software components & classes) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
-| **10–12** | KISS Web Application Demo & Conclusion / Results | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
+| **9** | Testing Strategy (mapped to software components & classes — 26 passing tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
+| **RBAC & CRUD** | Full System Logic, State Machines & Role Permissions Specification | [`docs/SYSTEM_LOGIC_SPEC.md`](docs/SYSTEM_LOGIC_SPEC.md) |
+| **10–12** | KISS Web Application Demo (ISO/IEC 18004 QR, 3-Step Wizard) & Conclusion | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
 
 ---
 
