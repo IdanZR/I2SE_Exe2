@@ -1009,9 +1009,17 @@ async function uploadClassroomPhoto(event) {
     const file = event.target.files[0];
     if (!file) return;
 
+    const expectedSid =
+        currentAppState && currentAppState.attendance
+            ? currentAppState.attendance.session_id || ""
+            : "";
+
     const sendPhoto = async (resetSession) => {
         const formData = new FormData();
         formData.append("photo", file);
+        if (expectedSid) {
+            formData.append("expected_session_id", expectedSid);
+        }
         if (resetSession) {
             formData.append("reset_session", "true");
         }

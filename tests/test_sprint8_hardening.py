@@ -174,6 +174,19 @@ class TestSprint8ProductionCleanMode(tornado.testing.AsyncHTTPTestCase):
             )
             self.assertEqual(r_sim.code, 403)
 
+    def test_runtime_db_path_isolates_clean_prod_mode_from_demo_db(self) -> None:
+        from app.main import resolve_runtime_db_path
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SMARTCLASS_DB_PATH", None)
+            demo_db = resolve_runtime_db_path(demo_mode=True)
+            prod_db = resolve_runtime_db_path(demo_mode=False)
+            self.assertNotEqual(demo_db, prod_db)
+            self.assertEqual(prod_db.name, "teaching_tool_prod.db")
+
+        with patch.dict(os.environ, {"SMARTCLASS_DB_PATH": "custom_course.db"}):
+            self.assertEqual(resolve_runtime_db_path(demo_mode=False).name, "custom_course.db")
+
 
 if __name__ == "__main__":
     unittest.main()

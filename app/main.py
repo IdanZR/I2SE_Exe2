@@ -27,6 +27,20 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 DEFAULT_DB_PATH = DATA_DIR / "runtime" / "teaching_tool.db"
+DEFAULT_PROD_DB_PATH = DATA_DIR / "runtime" / "teaching_tool_prod.db"
+
+
+def resolve_runtime_db_path(demo_mode: bool) -> Path:
+    """
+    Resolve the SQLite persistence file path:
+    - Honors explicit SMARTCLASS_DB_PATH when set.
+    - Otherwise isolates demo mode (teaching_tool.db) from clean production mode
+      (teaching_tool_prod.db) so SMARTCLASS_DEMO_MODE=0 never loads old demo data.
+    """
+    custom = os.environ.get("SMARTCLASS_DB_PATH", "").strip()
+    if custom:
+        return Path(custom)
+    return DEFAULT_DB_PATH if demo_mode else DEFAULT_PROD_DB_PATH
 
 
 class ApplicationContext:
@@ -510,9 +524,10 @@ class RosterUploadHandler(BaseAPIHandler):
                     )
 
             # Switching rosters closes the session, clears check-ins, and clears stale photo headcount
-            self.ctx.attendance_service.reset_for_new_roster()
-            self.ctx.latest_raw_photo_bytes = b""
-            self.ctx.persist()
+            with self.ctx.state_lock:
+                self.ctx.attendance_service.reset_for_new_roster()
+                self.ctx.latest_raw_photo_bytes = b""
+                self.ctx.persist()
 
             self.write_json({
                 "ok": True,
@@ -566,8 +581,9 @@ class AttendanceStartHandler(BaseAPIHandler):
             return
         body = self.get_json_body()
         course_name = body.get("course_name", "")
-        state = self.ctx.attendance_service.start_session(course_name=course_name)
-        self.ctx.persist()
+        with self.ctx.state_lock:
+            state = self.ctx.attendance_service.start_session(course_name=course_name)
+            self.ctx.persist()
         self.write_json({"ok": True, "attendance": state})
 
 
@@ -596,13 +612,16 @@ class AttendancePhotoHandler(BaseAPIHandler):
         try:
             image_bytes: Optional[bytes] = None
             reset_session = False
+            expected_session_id = ""
             if "photo" in self.request.files and self.request.files["photo"]:
                 image_bytes = self.request.files["photo"][0]["body"]
                 reset_flag = self.get_body_argument("reset_session", default="").strip().lower()
                 reset_session = reset_flag in ("1", "true", "yes")
+                expected_session_id = self.get_body_argument("expected_session_id", default="").strip()
             else:
                 body = self.get_json_body()
                 reset_session = bool(body.get("reset_session", False))
+                expected_session_id = str(body.get("expected_session_id", "")).strip()
                 if body.get("use_demo_photo"):
                     image_bytes = (DATA_DIR / "classroom_photo.jpg").read_bytes()
                 elif body.get("image_b64"):
@@ -611,29 +630,61 @@ class AttendancePhotoHandler(BaseAPIHandler):
             if not image_bytes:
                 raise ValueError("לא נבחרה תמונת כיתה להעלאה.")
 
-            existing_count = len(self.ctx.attendance_service.check_ins)
-            if existing_count > 0 and not reset_session:
-                self.write_json(
-                    {
-                        "ok": False,
-                        "requires_reset": True,
-                        "existing_checkins": existing_count,
-                        "session_id": self.ctx.attendance_service.session_id,
-                        "error": (
-                            f"קיימים כבר {existing_count} דיווחי נוכחות בסבב הנוכחי "
-                            f"({self.ctx.attendance_service.session_id}). "
-                            "החלפת תמונת הכיתה מחייבת פתיחת סבב חדש ואיפוס שיוכי המושבים."
-                        ),
-                    },
-                    status=409,
-                )
-                return
+            with self.ctx.state_lock:
+                current_sid = self.ctx.attendance_service.session_id
+                if expected_session_id and expected_session_id != current_sid:
+                    self.write_json(
+                        {
+                            "ok": False,
+                            "stale_session": True,
+                            "error": (
+                                f"הסבב או הקורס התחלפו לפני העלאת התמונה "
+                                f"({expected_session_id} -> {current_sid}). יש להעלות את התמונה מחדש בקורס הפעיל."
+                            ),
+                        },
+                        status=409,
+                    )
+                    return
+                target_session_id = current_sid
+                existing_count = len(self.ctx.attendance_service.check_ins)
+                if existing_count > 0 and not reset_session:
+                    self.write_json(
+                        {
+                            "ok": False,
+                            "requires_reset": True,
+                            "existing_checkins": existing_count,
+                            "session_id": current_sid,
+                            "error": (
+                                f"קיימים כבר {existing_count} דיווחי נוכחות בסבב הנוכחי "
+                                f"({current_sid}). "
+                                "החלפת תמונת הכיתה מחייבת פתיחת סבב חדש ואיפוס שיוכי המושבים."
+                            ),
+                        },
+                        status=409,
+                    )
+                    return
 
             # Run OpenCV YuNet multi-scale inference off the Tornado event loop
             count, boxes, _ = await self.ctx.run_blocking(
                 self.ctx.headcount_service.detect_and_annotate, image_bytes
             )
+
+            # Optimistic concurrency guard: discard result if course/session changed while CV was running!
             with self.ctx.state_lock:
+                if self.ctx.attendance_service.session_id != target_session_id:
+                    self.write_json(
+                        {
+                            "ok": False,
+                            "stale_session": True,
+                            "error": (
+                                f"הסבב או הקורס התחלפו בזמן עיבוד התמונה "
+                                f"({target_session_id} -> {self.ctx.attendance_service.session_id}). "
+                                "תוצאת העיבוד נדחתה כדי למנוע פתיחת נוכחות בקורס הלא נכון."
+                            ),
+                        },
+                        status=409,
+                    )
+                    return
                 had_checkins = len(self.ctx.attendance_service.check_ins) > 0
                 state = self.ctx.attendance_service.record_photo_headcount(
                     count=count,
@@ -1319,7 +1370,16 @@ class NoCacheStaticFileHandler(tornado.web.StaticFileHandler):
 
 
 def create_app(ctx: Optional[ApplicationContext] = None) -> tornado.web.Application:
-    app_ctx = ctx or ApplicationContext(initial_open=False, db_path=DEFAULT_DB_PATH)
+    if ctx is None:
+        env_demo = os.environ.get("SMARTCLASS_DEMO_MODE", "1").strip().lower()
+        is_demo = env_demo not in ("0", "false", "no")
+        app_ctx = ApplicationContext(
+            initial_open=False,
+            db_path=resolve_runtime_db_path(demo_mode=is_demo),
+            demo_mode=is_demo,
+        )
+    else:
+        app_ctx = ctx
     return tornado.web.Application([
         (r"/api/state", StateHandler, {"ctx": app_ctx}),
         (r"/api/auth/login", UserLoginHandler, {"ctx": app_ctx}),

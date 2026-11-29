@@ -170,6 +170,63 @@ class TestSprint7AsyncNonBlockingServer(tornado.testing.AsyncHTTPTestCase):
         photo_resp = await photo_future
         self.assertEqual(photo_resp.code, 200)
 
+    @tornado.testing.gen_test(timeout=15)
+    async def test_course_switch_during_inflight_photo_upload_rejects_stale_photo_with_409(self) -> None:
+        """
+        Exact regression test for the Course A -> Course B race condition:
+        Start processing Course A's classroom photo, switch roster to Course B while CV is in flight,
+        and verify Course A's completed CV result is rejected (409) and NEVER opens Course B!
+        """
+        lec_h = await self._login("בועז", "בן-משה", "boaz@ariel.ac.il", passcode="1234", is_lecturer=True)
+
+        orig_detect = self.ctx.headcount_service.detect_and_annotate
+
+        def slow_detect(image_bytes: bytes):
+            time.sleep(0.6)
+            return orig_detect(image_bytes)
+
+        self.ctx.headcount_service.detect_and_annotate = slow_detect
+
+        from pathlib import Path
+        photo_bytes = (Path(__file__).resolve().parent.parent / "data" / "classroom_photo.jpg").read_bytes()
+        b64 = "data:image/jpeg;base64," + base64.b64encode(photo_bytes).decode("ascii")
+
+        # Launch photo upload in Course A (36 students)
+        photo_future = asyncio.ensure_future(
+            self.http_client.fetch(
+                self.get_url("/api/attendance/photo"),
+                method="POST",
+                headers=lec_h,
+                body=json.dumps({"image_b64": b64}),
+                raise_error=False,
+            )
+        )
+        await asyncio.sleep(0.08)
+
+        # Switch to Course B (algorithms, 10 students) BEFORE Course A's CV finishes!
+        switch_resp = await self.http_client.fetch(
+            self.get_url("/api/roster/upload"),
+            method="POST",
+            headers=lec_h,
+            body=json.dumps({"preset": "algorithms"}),
+        )
+        self.assertEqual(switch_resp.code, 200)
+
+        # Wait for Course A's photo upload to finish -> MUST be rejected with 409 stale_session!
+        photo_resp = await photo_future
+        self.assertEqual(photo_resp.code, 409)
+        photo_data = json.loads(photo_resp.body.decode("utf-8"))
+        self.assertTrue(photo_data.get("stale_session"))
+
+        # Verify Course B stayed strictly CLOSED with photo_headcount=None and 0 detected boxes!
+        state_b = json.loads(
+            (await self.http_client.fetch(self.get_url("/api/state"), headers=lec_h)).body.decode("utf-8")
+        )["attendance"]
+        self.assertEqual(len(state_b["roster"]), 10)
+        self.assertFalse(state_b["is_open"])
+        self.assertIsNone(state_b["photo_headcount"])
+        self.assertEqual(state_b["detected_boxes"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

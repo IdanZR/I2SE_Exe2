@@ -281,10 +281,10 @@ sequenceDiagram
     API->>AttSvc: RosterService.load() & reset_for_new_roster()
     API->>DB: save_context()
 
-    Lecturer->>API: POST /api/attendance/photo (Upload Class Photo)
-    API->>HeadSvc: detect_and_annotate(image_bytes)
+    Lecturer->>API: POST /api/attendance/photo (photo, expected_session_id)
+    API->>HeadSvc: await run_in_executor(detect_and_annotate)
     HeadSvc-->>API: count=N (0 if blank), boxes=[#1..#N]
-    API->>AttSvc: record_photo_headcount(N, boxes, auto_open=N>0)
+    API->>AttSvc: Verify session_id unchanged (else 409) & record_photo_headcount(N, boxes)
     API->>DB: save_context()
     API-->>Lecturer: Cached Photo URL + ISO/IEC 18004 QR (session_id + session_token)
 

@@ -63,7 +63,7 @@ This project implements a unified, lightweight **Tornado** web application (`app
 | **5** | Software Requirements Specification (SRS) | [`docs/SRS.md`](docs/SRS.md) |
 | **6** | Main Use Cases (Client Stories) | [`docs/USE_CASES.md`](docs/USE_CASES.md) |
 | **7 & 8** | Main Software Components, Class Diagrams & Sequence Diagrams | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| **9** | Testing Strategy (59 passing automated unit, security, CV, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
+| **9** | Testing Strategy (61 passing automated unit, security, CV, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
 | **RBAC & CRUD** | Full System Logic, State Machines & Role Permissions Specification | [`docs/SYSTEM_LOGIC_SPEC.md`](docs/SYSTEM_LOGIC_SPEC.md) |
 | **10–12** | KISS Tornado Web App Demo & 10-Minute Live Playbook | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
 
@@ -81,9 +81,12 @@ pip install -r requirements.txt
 ```powershell
 python -m app.main
 ```
-Open **`http://127.0.0.1:8000`** in your browser (Demo mode default lecturer passcode: `1234`; setting `LECTURER_PASSCODE` exclusively overrides and disables built-in demo codes; setting `SMARTCLASS_DEMO_MODE=0` starts cleanly for production use). Optional env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN`.
+Open **`http://127.0.0.1:8000`** in your browser.
+- **Demo Mode (default, `SMARTCLASS_DEMO_MODE=1`):** Default lecturer passcode `1234`, seeds sample data on first boot into `data/runtime/teaching_tool.db`.
+- **Clean Production Mode (`SMARTCLASS_DEMO_MODE=0`):** Disables demo seeding on first boot, disables `/api/attendance/simulate`, requires `LECTURER_PASSCODE`, and automatically uses a separate SQLite file (`data/runtime/teaching_tool_prod.db`, overrideable via `SMARTCLASS_DB_PATH`). Note: any existing data already saved in the selected SQLite database file is preserved across server restarts; delete or point `SMARTCLASS_DB_PATH` to a new file to start a completely empty database.
+- **Optional AI / GitHub env vars:** `GEMINI_API_KEY`, `GITHUB_TOKEN`.
 
-### 3. Run the Reproducible Automated Test Suite (59 Tests — To-Do #9)
+### 3. Run the Reproducible Automated Test Suite (61 Tests — To-Do #9)
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
