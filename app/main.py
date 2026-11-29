@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional
+import threading
+from typing import Any, Callable, Dict, Optional
 
 import tornado.ioloop
 import tornado.web
@@ -36,6 +39,8 @@ class ApplicationContext:
         db_path: Optional[Path] = None,
     ) -> None:
         self.allow_test_ip_headers = allow_test_ip_headers
+        self.state_lock = threading.RLock()
+        self.executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="smartclass-worker")
         self.store: Optional[SQLiteStore] = SQLiteStore(db_path) if db_path is not None else None
         self.session_manager = SessionManager()
         self.network_guard = NetworkGuard()
@@ -56,9 +61,16 @@ class ApplicationContext:
             self.persist()
 
     def persist(self) -> None:
-        """Save current domain state to SQLite when persistence is enabled."""
+        """Save current domain state to SQLite safely under state_lock."""
         if self.store is not None:
-            self.store.save_context(self)
+            with self.state_lock:
+                self.store.save_context(self)
+
+    async def run_blocking(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """Offload blocking network I/O or CPU work (GitHub API, Gemini, OpenCV YuNet) off the Tornado IOLoop."""
+        loop = tornado.ioloop.IOLoop.current()
+        bound = partial(fn, *args, **kwargs) if (args or kwargs) else fn
+        return await loop.run_in_executor(self.executor, bound)
 
     def _load_initial_demo_assets(self, initial_open: bool = False) -> None:
         roster_path = DATA_DIR / "sample_roster_oop.csv"
@@ -543,7 +555,7 @@ class AttendanceToggleOpenHandler(BaseAPIHandler):
 
 
 class AttendancePhotoHandler(BaseAPIHandler):
-    def post(self) -> None:
+    async def post(self) -> None:
         if self.require_lecturer() is None:
             return
         try:
@@ -582,20 +594,25 @@ class AttendancePhotoHandler(BaseAPIHandler):
                 )
                 return
 
-            count, boxes, _ = self.ctx.headcount_service.detect_and_annotate(image_bytes)
-            self.ctx.latest_raw_photo_bytes = image_bytes
-            state = self.ctx.attendance_service.record_photo_headcount(
-                count=count,
-                boxes=boxes,
-                annotated_b64="",
-                auto_open=(count > 0),
-                reset_session=reset_session,
+            # Run OpenCV YuNet multi-scale inference off the Tornado event loop
+            count, boxes, _ = await self.ctx.run_blocking(
+                self.ctx.headcount_service.detect_and_annotate, image_bytes
             )
-            self.ctx.persist()
+            with self.ctx.state_lock:
+                had_checkins = len(self.ctx.attendance_service.check_ins) > 0
+                state = self.ctx.attendance_service.record_photo_headcount(
+                    count=count,
+                    boxes=boxes,
+                    annotated_b64="",
+                    auto_open=(count > 0),
+                    reset_session=reset_session,
+                )
+                self.ctx.latest_raw_photo_bytes = image_bytes
+                self.ctx.persist()
             self.write_json({
                 "ok": True,
                 "photo_headcount": count,
-                "session_reset": bool(existing_count > 0 and reset_session),
+                "session_reset": bool(had_checkins and reset_session),
                 "attendance": state,
             })
         except PhotoReplaceConflictError as conflict_err:
@@ -1058,11 +1075,11 @@ class PollDeleteHandler(BaseAPIHandler):
 # =====================================================================
 
 class VideoSummaryHandler(BaseAPIHandler):
-    def post(self) -> None:
+    async def post(self) -> None:
         if self.require_lecturer() is None:
             return
         try:
-            # Support direct multipart upload of video/audio recordings (.mp4/.webm/.mp3/.wav) or transcript files
+            # Offload Gemini text/multimodal summarization off the Tornado event loop
             uploaded_list = self.request.files.get("media") or self.request.files.get("file")
             if uploaded_list:
                 uploaded = uploaded_list[0]
@@ -1072,9 +1089,12 @@ class VideoSummaryHandler(BaseAPIHandler):
                 title = self.get_body_argument("title", default="").strip() or filename.rsplit(".", 1)[0]
                 if filename.lower().endswith((".txt", ".vtt", ".srt")):
                     text = raw_bytes.decode("utf-8-sig", errors="replace")
-                    summary = self.ctx.llm_service.summarize_transcript(title=title, transcript_text=text)
+                    summary = await self.ctx.run_blocking(
+                        self.ctx.llm_service.summarize_transcript, title=title, transcript_text=text
+                    )
                 else:
-                    summary = self.ctx.llm_service.summarize_media(
+                    summary = await self.ctx.run_blocking(
+                        self.ctx.llm_service.summarize_media,
                         title=title,
                         media_bytes=raw_bytes,
                         mime_type=content_type,
@@ -1086,8 +1106,10 @@ class VideoSummaryHandler(BaseAPIHandler):
                 transcript_text = body.get("transcript_text", "")
                 if body.get("use_sample_transcript"):
                     transcript_text = (DATA_DIR / "sample_zoom_transcript.txt").read_text(encoding="utf-8")
-                summary = self.ctx.llm_service.summarize_transcript(
-                    title=title, transcript_text=transcript_text
+                summary = await self.ctx.run_blocking(
+                    self.ctx.llm_service.summarize_transcript,
+                    title=title,
+                    transcript_text=transcript_text,
                 )
             self.ctx.persist()
             self.write_json({
@@ -1140,7 +1162,7 @@ class VideoSummaryDeleteHandler(BaseAPIHandler):
 # =====================================================================
 
 class HomeworkReviewHandler(BaseAPIHandler):
-    def post(self) -> None:
+    async def post(self) -> None:
         session = self.require_auth()
         if session is None:
             return
@@ -1151,7 +1173,9 @@ class HomeworkReviewHandler(BaseAPIHandler):
                 if session.role == "lecturer"
                 else (str(body.get("student_name", "")).strip() or session.full_name)
             )
-            review = self.ctx.llm_service.review_repository(
+            # Run GitHub REST API + raw file parallel downloads + AST + Gemini off the event loop
+            review = await self.ctx.run_blocking(
+                self.ctx.llm_service.review_repository,
                 repo_url=body.get("repo_url", ""),
                 student_name=student_name,
                 metadata=body.get("metadata"),
@@ -1194,7 +1218,7 @@ class HomeworkDeleteHandler(BaseAPIHandler):
 
 
 class HomeworkBatchHandler(BaseAPIHandler):
-    def post(self) -> None:
+    async def post(self) -> None:
         session = self.require_lecturer()
         if session is None:
             return
@@ -1203,8 +1227,10 @@ class HomeworkBatchHandler(BaseAPIHandler):
             csv_text = body.get("csv_text", "")
             if body.get("use_sample_csv"):
                 csv_text = (DATA_DIR / "sample_homework_repos.csv").read_text(encoding="utf-8")
-            results = self.ctx.llm_service.batch_review_csv(
-                csv_text=csv_text, submitted_by_email=session.email
+            results = await self.ctx.run_blocking(
+                self.ctx.llm_service.batch_review_csv,
+                csv_text=csv_text,
+                submitted_by_email=session.email,
             )
             self.ctx.persist()
             comparison = self.ctx.llm_service.compare_repositories(

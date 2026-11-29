@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import base64
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import csv
 from datetime import datetime
 import io
@@ -12,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 import uuid
@@ -80,6 +82,7 @@ class LLMService:
             github_token if github_token is not None else os.environ.get("GITHUB_TOKEN", "")
         ).strip()
         self._github_fetcher = github_fetcher
+        self._lock = threading.RLock()
         self._summaries: List[LectureSummary] = []
         # Keyed by lowercase canonical URL (https://github.com/owner/repo)
         self._reviews: Dict[str, RepoReviewResult] = {}
@@ -289,7 +292,8 @@ class LLMService:
             gemini_attempted = True
             gemini_summary = self._call_gemini_for_summary(clean_title, clean_text)
             if gemini_summary is not None:
-                self._summaries.insert(0, gemini_summary)
+                with self._lock:
+                    self._summaries.insert(0, gemini_summary)
                 return gemini_summary
 
         engine_label = (
@@ -298,7 +302,8 @@ class LLMService:
             else "Local Extractive Summarizer (TF-Salience NLP)"
         )
         summary = self._extractive_summarize(clean_title, clean_text, engine_used=engine_label)
-        self._summaries.insert(0, summary)
+        with self._lock:
+            self._summaries.insert(0, summary)
         return summary
 
     def summarize_media(
@@ -393,11 +398,13 @@ class LLMService:
             created_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
             engine_used="Gemini 2.5 Flash Multimodal (Audio/Video)",
         )
-        self._summaries.insert(0, summary)
+        with self._lock:
+            self._summaries.insert(0, summary)
         return summary
 
     def list_summaries(self) -> List[Dict[str, Any]]:
-        return [s.to_dict() for s in self._summaries]
+        with self._lock:
+            return [s.to_dict() for s in self._summaries]
 
     def edit_summary(
         self,
@@ -486,54 +493,69 @@ class LLMService:
     def _fetch_github_repo_payload(self, owner: str, repo: str) -> Dict[str, Any]:
         """
         Fetch real repository metadata, recursive file tree, and key source/doc/test file contents
-        directly from GitHub REST API + raw.githubusercontent.com.
+        directly from GitHub REST API + raw.githubusercontent.com using connection pooling
+        and concurrent parallel downloads (eliminating 17s+ sequential latency).
         """
         if self._github_fetcher is not None:
             return self._github_fetcher(owner, repo)
 
         headers = self._github_headers()
         repo_api = f"https://api.github.com/repos/{owner}/{repo}"
-        try:
-            r_meta = requests.get(repo_api, headers=headers, timeout=10)
-        except requests.RequestException as exc:
-            raise ValueError(f"לא ניתן להתחבר ל-GitHub API עבור '{owner}/{repo}': {exc}") from exc
-
-        if r_meta.status_code == 404:
-            raise ValueError(f"המאגר '{owner}/{repo}' לא נמצא ב-GitHub (404) או שהוא פרטי.")
-        if r_meta.status_code == 403:
-            raise ValueError("הגעת למגבלת הקריאות של GitHub API (403 Rate Limit). הגדר GITHUB_TOKEN או נסה שוב מאוחר יותר.")
-        if r_meta.status_code != 200:
-            raise ValueError(f"שגיאה בקריאת המאגר מ-GitHub (HTTP {r_meta.status_code}).")
-
-        meta_json = r_meta.json()
-        default_branch = meta_json.get("default_branch") or "main"
-        description = meta_json.get("description") or ""
-        primary_language = meta_json.get("language") or "Unknown"
-
-        tree_api = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{default_branch}?recursive=1"
-        tree_paths: List[str] = []
-        try:
-            r_tree = requests.get(tree_api, headers=headers, timeout=10)
-            if r_tree.status_code == 200:
-                tree_paths = [
-                    item["path"]
-                    for item in r_tree.json().get("tree", [])
-                    if item.get("type") == "blob" and item.get("path")
-                ]
-        except requests.RequestException:
-            tree_paths = []
-
-        # Pick up to 10 high-value files to actually download and parse
-        selected_paths = self._select_files_to_inspect(tree_paths)
-        file_contents: Dict[str, str] = {}
-        for rel_path in selected_paths:
-            raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{default_branch}/{rel_path}"
+        with requests.Session() as http:
+            http.headers.update(headers)
             try:
-                r_raw = requests.get(raw_url, headers={"User-Agent": headers["User-Agent"]}, timeout=8)
-                if r_raw.status_code == 200:
-                    file_contents[rel_path] = r_raw.text[:40000]
+                r_meta = http.get(repo_api, timeout=8)
+            except requests.RequestException as exc:
+                raise ValueError(f"לא ניתן להתחבר ל-GitHub API עבור '{owner}/{repo}': {exc}") from exc
+
+            if r_meta.status_code == 404:
+                raise ValueError(f"המאגר '{owner}/{repo}' לא נמצא ב-GitHub (404) או שהוא פרטי.")
+            if r_meta.status_code == 403:
+                raise ValueError("הגעת למגבלת הקריאות של GitHub API (403 Rate Limit). הגדר GITHUB_TOKEN או נסה שוב מאוחר יותר.")
+            if r_meta.status_code != 200:
+                raise ValueError(f"שגיאה בקריאת המאגר מ-GitHub (HTTP {r_meta.status_code}).")
+
+            meta_json = r_meta.json()
+            default_branch = meta_json.get("default_branch") or "main"
+            description = meta_json.get("description") or ""
+            primary_language = meta_json.get("language") or "Unknown"
+
+            tree_api = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{default_branch}?recursive=1"
+            tree_paths: List[str] = []
+            try:
+                r_tree = http.get(tree_api, timeout=8)
+                if r_tree.status_code == 200:
+                    tree_paths = [
+                        item["path"]
+                        for item in r_tree.json().get("tree", [])
+                        if item.get("type") == "blob" and item.get("path")
+                    ]
             except requests.RequestException:
-                continue
+                tree_paths = []
+
+            selected_paths = self._select_files_to_inspect(tree_paths)
+            raw_headers = {"User-Agent": headers["User-Agent"]}
+
+            def _download_raw(rel_path: str) -> Tuple[str, Optional[str]]:
+                raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{default_branch}/{rel_path}"
+                try:
+                    resp = http.get(raw_url, headers=raw_headers, timeout=6)
+                    if resp.status_code == 200:
+                        return rel_path, resp.text[:40000]
+                except requests.RequestException:
+                    pass
+                return rel_path, None
+
+            fetched_map: Dict[str, str] = {}
+            if selected_paths:
+                workers = min(6, len(selected_paths))
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    for rel_path, text in pool.map(_download_raw, selected_paths):
+                        if text is not None:
+                            fetched_map[rel_path] = text
+
+            # Preserve deterministic inspection order matching selected_paths
+            file_contents = {p: fetched_map[p] for p in selected_paths if p in fetched_map}
 
         return {
             "default_branch": default_branch,
@@ -848,7 +870,8 @@ class LLMService:
             files_inspected=files_inspected,
             analysis_engine=final_engine,
         )
-        self._reviews[canonical_url.lower()] = result
+        with self._lock:
+            self._reviews[canonical_url.lower()] = result
         return result
 
     def review_repository(
@@ -951,7 +974,8 @@ class LLMService:
         viewer_role: str = "student",
     ) -> Dict[str, Any]:
         """Compare multiple inspected student homework repositories side-by-side."""
-        items = reviews if reviews is not None else list(self._reviews.values())
+        with self._lock:
+            items = reviews if reviews is not None else list(self._reviews.values())
         if not items:
             return {
                 "count": 0,

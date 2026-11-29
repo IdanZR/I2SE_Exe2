@@ -2053,6 +2053,7 @@ async function submitHomeworkReview() {
         showToast("נא להזין כתובת מאגר GitHub.", "error");
         return;
     }
+    showToast("שולף קבצים מ-GitHub ומריץ ניתוח AST ברקע...");
     const res = await fetch("/api/homework/review", {
         method: "POST",
         headers: authHeaders(),
