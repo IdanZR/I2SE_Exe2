@@ -767,6 +767,85 @@ body {
     cursor: pointer;
 }
 
+.photo-viewport-scroll {
+    overflow: auto;
+    max-height: 70vh;
+    -webkit-overflow-scrolling: touch;
+}
+
+.photo-zoom-inner {
+    position: relative;
+    width: 100%;
+    transition: width 0.2s ease;
+}
+
+.photo-controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.photo-zoom-group,
+.photo-seat-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.btn-xs {
+    padding: 3px 8px;
+    font-size: 11.5px;
+    border-radius: 5px;
+}
+
+.photo-zoom-group .btn.active {
+    background: var(--brand-primary, #0b3d79);
+    color: #ffffff;
+    border-color: var(--brand-primary, #0b3d79);
+}
+
+.row-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.row-filter-chip {
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--ink-secondary);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 99px;
+    cursor: pointer;
+}
+
+.row-filter-chip.active {
+    background: #0b3d79;
+    border-color: #0b3d79;
+    color: #ffffff;
+}
+
+.inline-alert.danger {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #991b1b;
+}
+
+@media (max-width: 520px) {
+    .social-pin {
+        min-width: 24px;
+        height: 24px;
+        font-size: 10.5px;
+    }
+}
+
 .pins-layer {
     position: absolute;
     inset: 0;

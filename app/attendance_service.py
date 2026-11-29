@@ -1,10 +1,9 @@
-"""AttendanceService — Session QR, lecturer-controlled open/close gate, Hotspot check-in, seat pin claiming, and CSV export."""
+"""AttendanceService — Session QR binding, lecturer gate, Hotspot check-in, explicit seat claiming, and CSV export."""
 
 from __future__ import annotations
 
 import csv
 from datetime import datetime
-import hashlib
 import io
 from typing import Any, Dict, List, Optional
 import uuid
@@ -18,10 +17,10 @@ from app.roster_service import RosterService
 class AttendanceService:
     """
     Coordinates classroom attendance:
-    1. Dynamic course roster integration (via RosterService).
-    2. Lecturer-controlled session gate (starts CLOSED until lecturer uploads photo & opens session).
+    1. Dynamic course roster integration keyed by unique student_id (via RosterService).
+    2. Lecturer-controlled session gate + strict session_id/session_token QR binding.
     3. Classroom Hotspot verification (via NetworkGuard).
-    4. Student self-report check-in + interactive seat pin (#1..#N) claiming.
+    4. Student self-report check-in requiring explicit seat pin (#1..#N) when a photo is active.
     5. Cross-validation against the AI photo headcount (N_reported vs N_counted + seat collisions).
     6. Excel-compatible UTF-8 BOM CSV export.
     """
@@ -38,6 +37,7 @@ class AttendanceService:
         self.session_token: str = uuid.uuid4().hex[:8].upper()
         self.is_open: bool = initial_open
         self.created_at: str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        # Keyed strictly by unique student_id (never by student_name!)
         self.check_ins: Dict[str, AttendanceCheckIn] = {}
         self.photo_headcount: Optional[int] = None
         self.detected_boxes: List[BoundingBox] = []
@@ -46,19 +46,38 @@ class AttendanceService:
         self.unverified_ip_attempts: int = 0
 
     def start_session(self, course_name: Optional[str] = None, base_url: str = "") -> Dict[str, Any]:
-        """Start/open an attendance session and generate a fresh QR token."""
+        """Start/open a fresh attendance session and rotate QR session_id + session_token."""
         if course_name and course_name.strip():
             self.roster_service.course_name = course_name.strip()
         self.session_id = "SES-" + uuid.uuid4().hex[:6].upper()
         self.session_token = uuid.uuid4().hex[:8].upper()
-        self.is_open = True
+        self.is_open = True if (self.photo_headcount is None or self.photo_headcount > 0) else False
         self.created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.check_ins.clear()
         self.unverified_ip_attempts = 0
         return self.get_session_state(base_url=base_url)
 
+    def reset_for_new_roster(self) -> None:
+        """
+        Keep attendance state consistent when switching to a different course roster:
+        close the session, clear old check-ins, invalidate old photo headcount/boxes,
+        and rotate QR session credentials so old links cannot check into the new course.
+        """
+        self.check_ins.clear()
+        self.is_open = False
+        self.photo_headcount = None
+        self.detected_boxes = []
+        self.annotated_photo_b64 = ""
+        self.photo_version = 0
+        self.unverified_ip_attempts = 0
+        self.session_id = "SES-" + uuid.uuid4().hex[:6].upper()
+        self.session_token = uuid.uuid4().hex[:8].upper()
+        self.created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
     def set_session_open(self, is_open: bool) -> Dict[str, Any]:
         """Allow the lecturer to explicitly open or close attendance check-in for students."""
+        if bool(is_open) and self.photo_headcount == 0:
+            raise ValueError("לא ניתן לפתוח סבב נוכחות כאשר זוהו 0 סטודנטים בתמונה.")
         self.is_open = bool(is_open)
         return self.get_session_state()
 
@@ -81,6 +100,27 @@ class AttendanceService:
             self.is_open = True
         return self.get_session_state()
 
+    def _find_checkin_key(
+        self,
+        student_id: str = "",
+        student_email: str = "",
+        student_name: str = "",
+    ) -> Optional[str]:
+        cid = (student_id or "").strip()
+        if cid and cid in self.check_ins:
+            return cid
+        cemail = (student_email or "").strip().lower()
+        if cemail:
+            for key, chk in self.check_ins.items():
+                if (chk.student_email or "").strip().lower() == cemail:
+                    return key
+        cname = (student_name or "").strip()
+        if cname:
+            for key, chk in self.check_ins.items():
+                if chk.student_name == cname:
+                    return key
+        return None
+
     def check_in(
         self,
         student_name: str,
@@ -88,14 +128,32 @@ class AttendanceService:
         claimed_box_id: Optional[int] = None,
         network_mode: str = "auto",
         student_email: str = "",
+        student_id: str = "",
+        session_id: str = "",
+        session_token: str = "",
     ) -> AttendanceCheckIn:
         """
         Process a student's attendance check-in.
-        Requires session to be opened by the lecturer AND verified on the classroom Hotspot.
+        Enforces:
+        - Active open session
+        - Strict QR session_id & session_token match (blocks expired QR links from prior sessions)
+        - Classroom Hotspot verification via NetworkGuard
+        - Explicit seat selection when classroom photo detections exist
         """
         if not self.is_open:
             raise ValueError(
                 "סימון הנוכחות סגור כרגע! המרצה טרם פתח את סבב הנוכחות או טרם העלה תמונת כיתה."
+            )
+
+        clean_sid = (session_id or "").strip()
+        clean_tok = (session_token or "").strip()
+        if clean_sid and clean_sid != self.session_id:
+            raise ValueError(
+                f"קישור ה-QR ({clean_sid}) שייך לסבב נוכחות קודם שפג תוקפו! יש לסרוק את קוד ה-QR החדש ({self.session_id})."
+            )
+        if clean_tok and clean_tok != self.session_token:
+            raise ValueError(
+                "אסימון ה-QR אינו תואם לסבב הנוכחות הפעיל! יש לסרוק מחדש את הקוד על המסך."
             )
 
         clean_name = (student_name or "").strip()
@@ -110,24 +168,34 @@ class AttendanceService:
             self.unverified_ip_attempts += 1
             raise
 
-        # Ensure student exists in dynamic roster (or auto-register if logged in with new name/email)
-        roster_map = {s.name: s for s in self.roster_service.get_roster()}
-        if clean_name not in roster_map:
-            student_rec = self.roster_service.add_student(
-                name=clean_name, email=student_email
-            )
-        else:
-            student_rec = roster_map[clean_name]
-            if student_email and not student_rec.email:
-                student_rec.email = student_email
-
-        if claimed_box_id is not None:
+        # Require explicit seat choice whenever a classroom photo with detected boxes is active
+        if self.photo_headcount is not None and self.photo_headcount > 0:
+            if claimed_box_id is None or str(claimed_box_id).strip() == "":
+                raise ValueError(
+                    "יש לבחור במפורש את המושב שלך בתמונת הכיתה לפני שליחת דיווח הנוכחות."
+                )
             claimed_box_id = int(claimed_box_id)
-            if self.photo_headcount is not None and self.photo_headcount > 0:
-                if claimed_box_id < 1 or claimed_box_id > self.photo_headcount:
-                    raise ValueError(
-                        f"מספר מושב #{claimed_box_id} מחוץ לטווח הסטודנטים שזוהו בתמונה (1..{self.photo_headcount})."
-                    )
+            if claimed_box_id < 1 or claimed_box_id > self.photo_headcount:
+                raise ValueError(
+                    f"מספר מושב #{claimed_box_id} מחוץ לטווח הסטודנטים שזוהו בתמונה (1..{self.photo_headcount})."
+                )
+        elif claimed_box_id is not None and str(claimed_box_id).strip() != "":
+            claimed_box_id = int(claimed_box_id)
+        else:
+            claimed_box_id = None
+
+        # Resolve student strictly by student_id -> email -> name (never overwrite same-name peers!)
+        student_rec = self.roster_service.find_student(
+            student_id=student_id, email=student_email, name=clean_name
+        )
+        if student_rec is None:
+            student_rec = self.roster_service.add_student(
+                name=clean_name,
+                student_id=student_id or None,
+                email=student_email,
+            )
+        elif student_email and not student_rec.email:
+            student_rec.email = student_email
 
         effective_ip = (
             "192.168.137." + str(10 + (len(self.check_ins) % 200))
@@ -136,50 +204,67 @@ class AttendanceService:
         )
 
         record = AttendanceCheckIn(
-            student_name=clean_name,
+            student_name=student_rec.name,
             student_id=student_rec.student_id,
             timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             client_ip=effective_ip,
             network_verified=True,
             claimed_box_id=claimed_box_id,
-            student_email=student_email,
+            student_email=student_email or student_rec.email,
         )
-        self.check_ins[clean_name] = record
+        self.check_ins[student_rec.student_id] = record
         return record
 
-    def revoke_check_in(self, student_name: str) -> bool:
-        """Lecturer revokes/removes a student's attendance check-in (e.g., to resolve a collision)."""
-        clean_name = (student_name or "").strip()
-        return self.check_ins.pop(clean_name, None) is not None
+    def revoke_check_in(self, identifier: str) -> bool:
+        """Lecturer revokes/removes a student's attendance check-in by student_id or student_name."""
+        key = self._find_checkin_key(student_id=identifier, student_name=identifier)
+        if key is None:
+            return False
+        self.check_ins.pop(key, None)
+        return True
 
-    def cancel_self_check_in(self, student_name: str, student_email: str = "") -> bool:
+    def cancel_self_check_in(
+        self,
+        student_name: str,
+        student_email: str = "",
+        student_id: str = "",
+    ) -> bool:
         """Student cancels their own attendance check-in while the session is still open."""
         if not self.is_open:
             raise ValueError("לא ניתן לבטל דיווח לאחר שהמרצה סגר את סבב הנוכחות.")
-        clean_name = (student_name or "").strip()
-        existing = self.check_ins.get(clean_name)
-        if not existing:
+        key = self._find_checkin_key(
+            student_id=student_id, student_email=student_email, student_name=student_name
+        )
+        if key is None:
             return False
+        existing = self.check_ins[key]
         if (
             existing.student_email
             and student_email
             and existing.student_email.strip().lower() != student_email.strip().lower()
         ):
             raise PermissionError("אין הרשאה לבטל דיווח נוכחות של סטודנט אחר.")
-        del self.check_ins[clean_name]
+        del self.check_ins[key]
         return True
 
     def manual_mark_present(
-        self, student_name: str, claimed_box_id: Optional[int] = None
+        self,
+        student_name: str,
+        claimed_box_id: Optional[int] = None,
+        student_id: str = "",
     ) -> AttendanceCheckIn:
         """Lecturer manually marks a student as present (e.g., when student's phone battery died)."""
         clean_name = (student_name or "").strip()
-        if not clean_name:
-            raise ValueError("שם סטודנט נדרש לסימון ידני.")
-        roster_map = {s.name: s for s in self.roster_service.get_roster()}
-        student_rec = roster_map.get(clean_name) or self.roster_service.add_student(name=clean_name)
+        clean_id = (student_id or "").strip()
+        if not clean_name and not clean_id:
+            raise ValueError("שם סטודנט או מזהה נדרשים לסימון ידני.")
+        student_rec = self.roster_service.find_student(student_id=clean_id, name=clean_name)
+        if student_rec is None:
+            student_rec = self.roster_service.add_student(
+                name=clean_name or clean_id, student_id=clean_id or None
+            )
         record = AttendanceCheckIn(
-            student_name=clean_name,
+            student_name=student_rec.name,
             student_id=student_rec.student_id,
             timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             client_ip="Manual (Lecturer)",
@@ -187,14 +272,16 @@ class AttendanceService:
             claimed_box_id=int(claimed_box_id) if claimed_box_id else None,
             student_email=student_rec.email,
         )
-        self.check_ins[clean_name] = record
+        self.check_ins[student_rec.student_id] = record
         return record
 
-    def remove_student_and_checkin(self, student_name: str) -> bool:
-        """Remove a student from the active dynamic roster and clear any associated check-in."""
-        clean_name = (student_name or "").strip()
-        self.check_ins.pop(clean_name, None)
-        return self.roster_service.remove_student(clean_name)
+    def remove_student_and_checkin(self, identifier: str) -> bool:
+        """Remove a student by student_id (or name) from the active roster and clear any check-in."""
+        removed = self.roster_service.remove_student(identifier)
+        if removed is not None:
+            self.check_ins.pop(removed.student_id, None)
+            return True
+        return False
 
     def cross_validate(self) -> ValidationReport:
         """
@@ -208,7 +295,9 @@ class AttendanceService:
         box_owners: Dict[int, List[str]] = {}
         for chk in self.check_ins.values():
             if chk.claimed_box_id is not None:
-                box_owners.setdefault(chk.claimed_box_id, []).append(chk.student_name)
+                box_owners.setdefault(chk.claimed_box_id, []).append(
+                    f"{chk.student_name} ({chk.student_id})"
+                )
 
         collisions: List[str] = []
         for box_id, names in sorted(box_owners.items()):
@@ -304,7 +393,7 @@ class AttendanceService:
         ])
 
         for student in self.roster_service.get_roster():
-            chk = self.check_ins.get(student.name)
+            chk = self.check_ins.get(student.student_id)
             if chk is None:
                 writer.writerow([
                     self.roster_service.course_name,
@@ -397,7 +486,10 @@ class AttendanceService:
         }
 
     def get_student_session_state(
-        self, student_name: str, student_email: str = ""
+        self,
+        student_name: str,
+        student_email: str = "",
+        student_id: str = "",
     ) -> Dict[str, Any]:
         """
         Return a privacy-preserving attendance projection for a logged-in student.
@@ -409,13 +501,10 @@ class AttendanceService:
             if chk.claimed_box_id is not None:
                 box_counts[chk.claimed_box_id] = box_counts.get(chk.claimed_box_id, 0) + 1
 
-        my_chk = self.check_ins.get((student_name or "").strip())
-        if my_chk is None and student_email:
-            low_email = student_email.strip().lower()
-            for chk in self.check_ins.values():
-                if (chk.student_email or "").strip().lower() == low_email:
-                    my_chk = chk
-                    break
+        chk_key = self._find_checkin_key(
+            student_id=student_id, student_email=student_email, student_name=student_name
+        )
+        my_chk = self.check_ins.get(chk_key) if chk_key else None
 
         my_collision = False
         if my_chk and my_chk.claimed_box_id is not None:

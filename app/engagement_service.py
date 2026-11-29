@@ -243,6 +243,12 @@ class EngagementService:
             raise ValueError("שאלת הסקר אינה יכולה להיות ריקה.")
         if len(clean_opts) < 2:
             raise ValueError("סקר חייב להכיל לפחות 2 אפשרויות.")
+        seen_opts = set()
+        for opt in clean_opts:
+            norm = opt.casefold()
+            if norm in seen_opts:
+                raise ValueError(f"לא ניתן ליצור סקר עם אפשרויות תשובה כפולות ('{opt}').")
+            seen_opts.add(norm)
 
         for existing in self._polls.values():
             existing.is_active = False

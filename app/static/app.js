@@ -5,8 +5,13 @@ let sessionToken = "";
 let currentAppState = null;
 let loginMode = "student";
 let pinsVisible = true;
-let selectedPinId = 1;
+let selectedPinId = null;
 let currentWizardStep = 1;
+let studentPhotoZoom = 1;
+let studentRowFilter = "all";
+let lastSessionIdSeen = "";
+let qrSessionId = "";
+let qrSessionToken = "";
 let lecturerSubView = "photo";
 let commentFilter = "all";
 let commentCategoryFilter = "all";
@@ -22,6 +27,20 @@ let qrHostOverride = "";
 let pollTimer = null;
 
 document.addEventListener("DOMContentLoaded", async () => {
+    // Capture QR session binding from URL query parameters (?session=...&token=...)
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlSid = (urlParams.get("session") || "").trim();
+    const urlTok = (urlParams.get("token") || "").trim();
+    if (urlSid || urlTok) {
+        qrSessionId = urlSid;
+        qrSessionToken = urlTok;
+        sessionStorage.setItem("smartclass_qr_session", qrSessionId);
+        sessionStorage.setItem("smartclass_qr_token", qrSessionToken);
+    } else {
+        qrSessionId = sessionStorage.getItem("smartclass_qr_session") || "";
+        qrSessionToken = sessionStorage.getItem("smartclass_qr_token") || "";
+    }
+
     const savedToken = sessionStorage.getItem("smartclass_token") || "";
     if (savedToken) {
         sessionToken = savedToken;
@@ -273,6 +292,10 @@ function renderAll() {
 // =====================================================================
 
 function goToStudentStep(step) {
+    if (step === 3 && !selectedPinId) {
+        showToast("יש לבחור במפורש את המושב שלך בתמונת הכיתה לפני המעבר לשלב האישור.", "error");
+        step = 2;
+    }
     currentWizardStep = step;
     for (let s = 1; s <= 3; s++) {
         document.getElementById(`wizStepIndicator${s}`).classList.toggle("active", s === step);
@@ -280,6 +303,36 @@ function goToStudentStep(step) {
     }
     if (step === 2 || step === 3) {
         updateSelectedBoxUI();
+    }
+}
+
+function setStudentPhotoZoom(scale) {
+    studentPhotoZoom = scale || 1;
+    const inner = document.getElementById("studentPhotoZoomInner");
+    if (inner) {
+        inner.style.width = `${Math.round(studentPhotoZoom * 100)}%`;
+    }
+    [
+        ["zoomBtn100", 1],
+        ["zoomBtn175", 1.75],
+        ["zoomBtn250", 2.5],
+    ].forEach(([id, val]) => {
+        const btn = document.getElementById(id);
+        if (btn) btn.classList.toggle("active", Math.abs(studentPhotoZoom - val) < 0.01);
+    });
+}
+
+function setStudentRowFilter(rowLabel) {
+    studentRowFilter = rowLabel || "all";
+    if (currentAppState && currentAppState.attendance) {
+        renderAttendance(currentAppState.attendance);
+    }
+}
+
+function selectPinFromDropdown(val) {
+    selectedPinId = val ? Number(val) : null;
+    if (currentAppState && currentAppState.attendance) {
+        renderAttendance(currentAppState.attendance);
     }
 }
 
@@ -306,6 +359,26 @@ function renderAttendance(att) {
         closedCard.classList.toggle("hidden", isOpen);
         wizardCard.classList.toggle("hidden", !isOpen);
 
+        // Reset seat selection if the lecturer started a new session
+        if (att.session_id && att.session_id !== lastSessionIdSeen) {
+            lastSessionIdSeen = att.session_id;
+            selectedPinId = myCheckIn && myCheckIn.claimed_box_id ? Number(myCheckIn.claimed_box_id) : null;
+            studentRowFilter = "all";
+        } else if (myCheckIn && myCheckIn.claimed_box_id && !selectedPinId) {
+            selectedPinId = Number(myCheckIn.claimed_box_id);
+        }
+
+        // Detect expired QR link from a previous session
+        const qrMismatch = Boolean(qrSessionId && att.session_id && qrSessionId !== att.session_id);
+        const qrBanner = document.getElementById("qrExpiredBanner");
+        if (qrBanner) {
+            qrBanner.classList.toggle("hidden", !qrMismatch);
+            if (qrMismatch) {
+                document.getElementById("qrExpiredBannerText").textContent =
+                    `קישור ה-QR שפתחת (${qrSessionId}) שייך לסבב נוכחות קודם שפג תוקפו! יש לסרוק את קוד ה-QR החדש על המסך (${att.session_id}).`;
+            }
+        }
+
         if (!isOpen && myCheckIn) {
             if (myCollision) {
                 closedCard.querySelector("h2").textContent = "סבב הנוכחות נסגר — קיימת התנגשות מושב לבדיקת מרצה";
@@ -328,7 +401,16 @@ function renderAttendance(att) {
             stuImg.src = photoUrl;
         }
 
-        document.getElementById("step3DoneNotice").classList.toggle("hidden", !myCheckIn);
+        const doneNotice = document.getElementById("step3DoneNotice");
+        const doneText = document.getElementById("step3DoneNoticeText");
+        doneNotice.classList.toggle("hidden", !myCheckIn);
+        if (myCheckIn && doneText) {
+            doneNotice.classList.toggle("danger", myCollision);
+            doneNotice.classList.toggle("success", !myCollision);
+            doneText.textContent = myCollision
+                ? `שימו לב: קיימת התנגשות על מושב #${myCheckIn.claimed_box_id} (יותר מסטודנט אחד בחר בו). ניתן להחליף מושב או להמתין לבדיקת מרצה.`
+                : `דיווח הנוכחות שלך נקלט ואומת בהצלחה (מושב #${myCheckIn.claimed_box_id || "-"}).`;
+        }
 
         // Build anonymous box claims map for student overlay
         const anonClaims = {};
@@ -345,8 +427,9 @@ function renderAttendance(att) {
             }
         });
 
+        renderRowFilterAndSeatDropdown(att.detected_boxes || []);
         renderPhotoOverlays(att.detected_boxes || [], anonClaims);
-        updateSelectedBoxUI();
+        updateSelectedBoxUI(qrMismatch);
         return;
     }
 
@@ -354,7 +437,7 @@ function renderAttendance(att) {
     const checkedInMap = {};
     const boxClaims = {};
     (att.check_ins || []).forEach((c) => {
-        checkedInMap[c.student_name] = c;
+        checkedInMap[c.student_id] = c;
         if (c.claimed_box_id) {
             if (!boxClaims[c.claimed_box_id]) boxClaims[c.claimed_box_id] = [];
             boxClaims[c.claimed_box_id].push(c.student_name);
@@ -389,9 +472,14 @@ function renderAttendance(att) {
     const qrAnchor = document.getElementById("qrLinkAnchor");
     if (qrAnchor) qrAnchor.href = att.qr_url;
 
-    if (photoUrl && lecImg.getAttribute("data-src") !== photoUrl) {
-        lecImg.setAttribute("data-src", photoUrl);
-        lecImg.src = photoUrl;
+    if (photoUrl) {
+        if (lecImg.getAttribute("data-src") !== photoUrl) {
+            lecImg.setAttribute("data-src", photoUrl);
+            lecImg.src = photoUrl;
+        }
+    } else {
+        lecImg.removeAttribute("data-src");
+        lecImg.removeAttribute("src");
     }
 
     renderPhotoOverlays(att.detected_boxes || [], boxClaims);
@@ -399,8 +487,9 @@ function renderAttendance(att) {
     const tbody = document.getElementById("attendanceTableBody");
     tbody.innerHTML = "";
     rosterList.forEach((st) => {
-        const chk = checkedInMap[st.name];
-        const safeName = st.name.replace(/'/g, "\\'");
+        const chk = checkedInMap[st.student_id];
+        const safeId = String(st.student_id || "").replace(/'/g, "\\'");
+        const safeName = String(st.name || "").replace(/'/g, "\\'");
         const tr = document.createElement("tr");
         let statusHtml = `<span class="tag tag-amber">טרם דיווח</span>`;
         let boxText = "-";
@@ -417,13 +506,13 @@ function renderAttendance(att) {
             boxText = chk.claimed_box_id ? `#${chk.claimed_box_id}` : "-";
             ipText = `<code>${chk.client_ip}</code>`;
             actionBtns = `
-                <button type="button" class="btn-table danger" onclick="revokeStudentCheckIn('${safeName}')">ביטול דיווח</button>
-                <button type="button" class="btn-table" onclick="removeRosterStudent('${safeName}')">הסר</button>
+                <button type="button" class="btn-table danger" onclick="revokeStudentCheckIn('${safeId}', '${safeName}')">ביטול דיווח</button>
+                <button type="button" class="btn-table" onclick="removeRosterStudent('${safeId}', '${safeName}')">הסר</button>
             `;
         } else {
             actionBtns = `
-                <button type="button" class="btn-table" onclick="manualMarkStudent('${safeName}')">סימון ידני</button>
-                <button type="button" class="btn-table danger" onclick="removeRosterStudent('${safeName}')">הסר</button>
+                <button type="button" class="btn-table" onclick="manualMarkStudent('${safeId}', '${safeName}')">סימון ידני</button>
+                <button type="button" class="btn-table danger" onclick="removeRosterStudent('${safeId}', '${safeName}')">הסר</button>
             `;
         }
 
@@ -441,6 +530,42 @@ function renderAttendance(att) {
     });
 }
 
+function renderRowFilterAndSeatDropdown(boxes) {
+    const bar = document.getElementById("rowFilterBar");
+    const sel = document.getElementById("mobileSeatSelect");
+    const rowLabels = [];
+    boxes.forEach((b) => {
+        const rl = b.row_label || "כיתה";
+        if (!rowLabels.includes(rl)) rowLabels.push(rl);
+    });
+
+    if (bar) {
+        if (!rowLabels.length) {
+            bar.innerHTML = "";
+        } else {
+            let html = `<button type="button" class="row-filter-chip ${studentRowFilter === "all" ? "active" : ""}" onclick="setStudentRowFilter('all')">כל השורות (${boxes.length})</button>`;
+            rowLabels.forEach((rl) => {
+                const cnt = boxes.filter((b) => (b.row_label || "כיתה") === rl).length;
+                const safeRl = rl.replace(/'/g, "\\'");
+                html += `<button type="button" class="row-filter-chip ${studentRowFilter === rl ? "active" : ""}" onclick="setStudentRowFilter('${safeRl}')">${rl} (${cnt})</button>`;
+            });
+            bar.innerHTML = html;
+        }
+    }
+
+    if (sel) {
+        const filtered = studentRowFilter === "all"
+            ? boxes
+            : boxes.filter((b) => (b.row_label || "כיתה") === studentRowFilter);
+        let opts = `<option value="">-- בחר מושב --</option>`;
+        filtered.forEach((b) => {
+            const selectedAttr = Number(selectedPinId) === Number(b.box_id) ? "selected" : "";
+            opts += `<option value="${b.box_id}" ${selectedAttr}>מושב #${b.box_id} (${b.row_label || "כיתה"})</option>`;
+        });
+        sel.innerHTML = opts;
+    }
+}
+
 function renderPhotoOverlays(boxes, boxClaims) {
     const stuOverlay = document.getElementById("studentPinsOverlay");
     const lecOverlay = document.getElementById("lecturerPinsOverlay");
@@ -456,7 +581,10 @@ function renderPhotoOverlays(boxes, boxClaims) {
 
     const buildOverlayHtml = (interactive) => {
         let html = "";
-        boxes.forEach((b) => {
+        const visibleBoxes = interactive && studentRowFilter !== "all"
+            ? boxes.filter((b) => (b.row_label || "כיתה") === studentRowFilter || Number(b.box_id) === Number(selectedPinId))
+            : boxes;
+        visibleBoxes.forEach((b) => {
             const cxPct = (((b.x1 + b.x2) / 2) / natW) * 100;
             const cyPct = ((b.y1 + (b.y2 - b.y1) * 0.72) / natH) * 100;
             const owners = boxClaims[b.box_id] || [];
@@ -507,11 +635,29 @@ function renderPhotoOverlays(boxes, boxClaims) {
     lecOverlay.innerHTML = buildOverlayHtml(false);
 }
 
-function updateSelectedBoxUI() {
+function updateSelectedBoxUI(qrMismatch = false) {
     if (!currentAppState || !currentAppState.attendance) return;
     const boxes = currentAppState.attendance.detected_boxes || [];
-    const box = boxes.find((b) => Number(b.box_id) === Number(selectedPinId)) || boxes[0];
-    if (!box) return;
+    const box = selectedPinId !== null
+        ? boxes.find((b) => Number(b.box_id) === Number(selectedPinId)) || null
+        : null;
+
+    const step2Next = document.getElementById("step2NextBtn");
+    const submitBtn = document.getElementById("submitCheckInBtn");
+    const hasExplicitSelection = Boolean(box);
+
+    if (step2Next) step2Next.disabled = !hasExplicitSelection || qrMismatch;
+    if (submitBtn) submitBtn.disabled = !hasExplicitSelection || qrMismatch;
+
+    if (!box) {
+        document.getElementById("step2SelectedSeatLabel").textContent = "טרם נבחר מושב — לחץ על דמותך בתמונה";
+        document.getElementById("step3SeatLabel").textContent = "טרם נבחר מושב";
+        ["selectedPersonZoomCanvas", "step3ZoomCanvas"].forEach((cid) => {
+            const c = document.getElementById(cid);
+            if (c) c.getContext("2d").clearRect(0, 0, c.width, c.height);
+        });
+        return;
+    }
 
     const labelStr = `מושב #${box.box_id} (${box.row_label || "כיתה"})`;
     document.getElementById("step2SelectedSeatLabel").textContent = labelStr;
@@ -556,7 +702,10 @@ function togglePhotoPins() {
 
 function handlePhotoClick(event) {
     if (!currentAppState || !currentAppState.attendance) return;
-    const boxes = currentAppState.attendance.detected_boxes || [];
+    const allBoxes = currentAppState.attendance.detected_boxes || [];
+    const boxes = studentRowFilter === "all"
+        ? allBoxes
+        : allBoxes.filter((b) => (b.row_label || "כיתה") === studentRowFilter);
     if (!boxes.length) return;
 
     const img = event.currentTarget;
@@ -595,6 +744,11 @@ async function toggleAttendanceOpenState() {
 }
 
 async function submitStudentCheckIn() {
+    if (!selectedPinId) {
+        showToast("יש לבחור במפורש מושב בתמונת הכיתה לפני השליחה.", "error");
+        goToStudentStep(2);
+        return;
+    }
     const checkbox = document.getElementById("presentCheckbox");
     if (!checkbox.checked) {
         showToast("יש לאשר את הצהרת הנוכחות לפני השליחה.", "error");
@@ -608,6 +762,8 @@ async function submitStudentCheckIn() {
             student_name: currentUser.full_name,
             student_email: currentUser.email,
             claimed_box_id: selectedPinId,
+            session_id: qrSessionId,
+            session_token: qrSessionToken,
             network_mode: "auto",
         }),
     });
@@ -620,7 +776,13 @@ async function submitStudentCheckIn() {
         showToast(data.error || "שגיאה בסימון נוכחות", "error");
     } else {
         document.getElementById("step3DoneNotice").classList.remove("hidden");
-        showToast(`נוכחותך אומתה ונרשמה בהצלחה (מושב #${selectedPinId}).`);
+        const hasCol = data.attendance && data.attendance.my_collision;
+        showToast(
+            hasCol
+                ? `הדיווח נקלט אך זוהתה התנגשות על מושב #${selectedPinId} — נדרש אימות מרצה.`
+                : `נוכחותך אומתה ונרשמה בהצלחה (מושב #${selectedPinId}).`,
+            hasCol ? "error" : "success"
+        );
     }
 }
 
@@ -636,6 +798,7 @@ async function cancelMyCheckIn() {
     });
     const data = await res.json();
     if (data.ok) {
+        selectedPinId = null;
         currentAppState.attendance = data.attendance;
         renderAttendance(data.attendance);
         showToast("דיווח הנוכחות שלך בוטל. ניתן לבחור מיקום חדש בכל עת.");
@@ -644,50 +807,51 @@ async function cancelMyCheckIn() {
     }
 }
 
-async function revokeStudentCheckIn(studentName) {
+async function revokeStudentCheckIn(studentId, studentName) {
     const res = await fetch("/api/attendance/revoke", {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ student_name: studentName }),
+        body: JSON.stringify({ student_id: studentId, student_name: studentName || studentId }),
     });
     const data = await res.json();
     if (data.ok) {
         currentAppState.attendance = data.attendance;
         renderAttendance(data.attendance);
-        showToast(`דיווח הנוכחות של ${studentName} בוטל בהצלחה.`);
+        showToast(`דיווח הנוכחות של ${studentName || studentId} בוטל בהצלחה.`);
     } else {
         showToast(data.error || "שגיאה בביטול הדיווח", "error");
     }
 }
 
-async function manualMarkStudent(studentName) {
+async function manualMarkStudent(studentId, studentName) {
     const res = await fetch("/api/attendance/manual_mark", {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ student_name: studentName }),
+        body: JSON.stringify({ student_id: studentId, student_name: studentName || studentId }),
     });
     const data = await res.json();
     if (data.ok) {
         currentAppState.attendance = data.attendance;
         renderAttendance(data.attendance);
-        showToast(`${studentName} סומן/ה כנוכח/ת באישור מרצה.`);
+        showToast(`${studentName || studentId} סומן/ה כנוכח/ת באישור מרצה.`);
     } else {
         showToast(data.error || "שגיאה בסימון ידני", "error");
     }
 }
 
-async function removeRosterStudent(studentName) {
-    if (!confirm(`להסיר את "${studentName}" מרשימת הסטודנטים של הקורס?`)) return;
+async function removeRosterStudent(studentId, studentName) {
+    const display = studentName || studentId;
+    if (!confirm(`להסיר את "${display}" (${studentId}) מרשימת הסטודנטים של הקורס?`)) return;
     const res = await fetch("/api/roster/remove", {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ student_name: studentName }),
+        body: JSON.stringify({ student_id: studentId, student_name: display }),
     });
     const data = await res.json();
     if (data.ok) {
         currentAppState.attendance = data.attendance;
         renderAttendance(data.attendance);
-        showToast(`${studentName} הוסר/ה מרשימת הקורס.`);
+        showToast(`${display} הוסר/ה מרשימת הקורס.`);
     } else {
         showToast(data.error || "שגיאה בהסרת סטודנט", "error");
     }
@@ -748,26 +912,31 @@ async function loadPresetRoster(preset) {
     }
 }
 
-function uploadCustomRosterCSV(event) {
+async function uploadCustomRosterCSV(event) {
     const file = event.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (e) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("course_name", `קורס (${file.name})`);
+    const headers = sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
+    try {
         const res = await fetch("/api/roster/upload", {
             method: "POST",
-            headers: authHeaders(),
-            body: JSON.stringify({ course_name: `קורס (${file.name})`, csv_text: e.target.result }),
+            headers,
+            body: formData,
         });
         const data = await res.json();
         if (data.ok) {
             currentAppState.attendance = data.attendance;
             renderAttendance(data.attendance);
-            showToast(`הועלתה רשימה מתוך ${file.name} (${data.roster_count} סטודנטים).`);
+            showToast(`הועלתה רשימה מתוך ${file.name} (${data.roster_count} סטודנטים). סבב הנוכחות אופס לסנכרון.`);
         } else {
             showToast(data.error || "שגיאה בטעינת הקובץ", "error");
         }
-    };
-    reader.readAsText(file, "UTF-8");
+    } catch (err) {
+        showToast("שגיאת תקשורת בהעלאת קובץ הרשימה", "error");
+    }
+    event.target.value = "";
 }
 
 async function addDynamicStudent() {

@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=8" />
+    <link rel="stylesheet" href="/styles.css?v=10" />
 </head>
 <body>
     <!-- ====================================================================
@@ -271,7 +271,7 @@
                             <div class="card-head">
                                 <div>
                                     <h2>תמונת הכיתה וספירה אוטומטית</h2>
-                                    <p id="statValidationDetails" class="card-sub">נספרו 36 סטודנטים בתמונה.</p>
+                                    <p id="statValidationDetails" class="card-sub">העלה תמונת כיתה לזיהוי אוטומטי.</p>
                                 </div>
                                 <div class="btn-group">
                                     <label class="btn btn-primary btn-sm">
@@ -325,7 +325,7 @@
                                 <div class="sidebar-label">תרחישי בדיקה להדגמה</div>
                                 <div class="stack-col">
                                     <button class="btn btn-secondary btn-sm btn-full" onclick="simulateScenario('match')">
-                                        הדמיית התאמה מלאה (36/36)
+                                        הדמיית התאמה מלאה מול התמונה
                                     </button>
                                     <button class="btn btn-secondary btn-sm btn-full" onclick="simulateScenario('collision')">
                                         הדמיית התנגשות על מושב #5
@@ -343,12 +343,12 @@
                         <div class="card-head">
                             <div>
                                 <h2>רשימת סטודנטים ודוח הצלבה</h2>
-                                <p class="card-sub">רשימה דינמית הניתנת לטעינה והחלפה באמצעות קובץ CSV לכל קורס.</p>
+                                <p class="card-sub">רשימה דינמית הניתנת לטעינה והחלפה באמצעות קובץ CSV או Excel (.xlsx) לכל קורס.</p>
                             </div>
                             <div class="btn-group">
                                 <label class="btn btn-secondary btn-sm">
-                                    טעינת קובץ CSV
-                                    <input type="file" accept=".csv,.txt" hidden onchange="uploadCustomRosterCSV(event)" />
+                                    טעינת CSV / Excel (.xlsx)
+                                    <input type="file" accept=".csv,.txt,.xlsx" hidden onchange="uploadCustomRosterCSV(event)" />
                                 </label>
                                 <button class="btn btn-secondary btn-sm" onclick="loadPresetRoster('oop')">קורס OOP (36)</button>
                                 <button class="btn btn-secondary btn-sm" onclick="loadPresetRoster('algorithms')">אלגוריתמים (10)</button>
@@ -396,6 +396,9 @@
                     </div>
 
                     <div id="studentWizardCard" class="card wizard-card hidden">
+                        <div id="qrExpiredBanner" class="inline-alert danger hidden" style="margin-bottom: 14px;">
+                            <span id="qrExpiredBannerText">קישור ה-QR שפתחת שייך לסבב נוכחות קודם שפג תוקפו! יש לסרוק את קוד ה-QR החדש על המסך.</span>
+                        </div>
                         <div class="stepper">
                             <button type="button" id="wizStepIndicator1" class="step-node active" onclick="goToStudentStep(1)">
                                 <span class="step-index">1</span>
@@ -463,22 +466,40 @@
                                 <canvas id="selectedPersonZoomCanvas" width="68" height="68" class="crop-canvas"></canvas>
                                 <div class="crop-meta">
                                     <div class="crop-title">
-                                        מיקום מסומן: <strong id="step2SelectedSeatLabel">מושב #1</strong>
+                                        מיקום מסומן: <strong id="step2SelectedSeatLabel">טרם נבחר מושב — לחץ על דמותך בתמונה</strong>
                                     </div>
                                     <div class="crop-sub">
-                                        תמונת התקריב מציגה את האזור שסימנת על מנת לאשר בחירה מדויקת.
+                                        יש לבחור במפורש מושב לפני המעבר לאישור. במובייל ניתן להגדיל את התמונה או לסנן לפי שורה.
                                     </div>
                                 </div>
                             </div>
 
-                            <div class="photo-viewport">
-                                <img id="studentPhotoImg" src="" alt="Classroom Photo" onclick="handlePhotoClick(event)" />
-                                <div id="studentPinsOverlay" class="pins-layer"></div>
+                            <div class="photo-controls-bar">
+                                <div class="photo-zoom-group" role="group" aria-label="זום בתמונה">
+                                    <span class="label-muted">תקריב:</span>
+                                    <button type="button" id="zoomBtn100" class="btn btn-secondary btn-xs active" onclick="setStudentPhotoZoom(1)">100%</button>
+                                    <button type="button" id="zoomBtn175" class="btn btn-secondary btn-xs" onclick="setStudentPhotoZoom(1.75)">175%</button>
+                                    <button type="button" id="zoomBtn250" class="btn btn-secondary btn-xs" onclick="setStudentPhotoZoom(2.5)">250%</button>
+                                </div>
+                                <div class="photo-seat-picker">
+                                    <label for="mobileSeatSelect" class="label-muted">בחירה מהירה:</label>
+                                    <select id="mobileSeatSelect" class="input input-sm" onchange="selectPinFromDropdown(this.value)">
+                                        <option value="">-- בחר מושב --</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div id="rowFilterBar" class="row-filter-bar"></div>
+
+                            <div class="photo-viewport photo-viewport-scroll">
+                                <div id="studentPhotoZoomInner" class="photo-zoom-inner">
+                                    <img id="studentPhotoImg" src="" alt="Classroom Photo" onclick="handlePhotoClick(event)" />
+                                    <div id="studentPinsOverlay" class="pins-layer"></div>
+                                </div>
                             </div>
 
                             <div class="step-actions">
                                 <button class="btn btn-secondary" onclick="goToStudentStep(1)">חזרה לשלב 1</button>
-                                <button class="btn btn-primary" onclick="goToStudentStep(3)">
+                                <button id="step2NextBtn" class="btn btn-primary" onclick="goToStudentStep(3)" disabled>
                                     אשר בחירה והמשך לשלב 3
                                 </button>
                             </div>
@@ -495,7 +516,7 @@
                                 <canvas id="step3ZoomCanvas" width="76" height="76" class="crop-canvas lg"></canvas>
                                 <div class="confirm-fields">
                                     <div><span class="label-muted">סטודנט:</span> <strong id="step3StudentName">-</strong></div>
-                                    <div><span class="label-muted">מיקום בתמונה:</span> <strong id="step3SeatLabel">מושב #1</strong></div>
+                                    <div><span class="label-muted">מיקום בתמונה:</span> <strong id="step3SeatLabel">טרם נבחר מושב</strong></div>
                                     <div><span class="label-muted">אימות רשת:</span> <span class="tag tag-green">רשת כיתתית מאומתת</span></div>
                                 </div>
                             </div>
@@ -507,7 +528,7 @@
 
                             <div id="step3DoneNotice" class="inline-alert success hidden">
                                 <div class="row-between">
-                                    <span>דיווח הנוכחות שלך נקלט ואומת בהצלחה במערכת.</span>
+                                    <span id="step3DoneNoticeText">דיווח הנוכחות שלך נקלט ואומת בהצלחה במערכת.</span>
                                     <button type="button" class="btn btn-secondary btn-sm" onclick="cancelMyCheckIn()">ביטול דיווח נוכחות</button>
                                 </div>
                             </div>
@@ -913,6 +934,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=9"></script>
+    <script src="/app.js?v=10"></script>
 </body>
 </html>

@@ -19,7 +19,7 @@ env/
 Thumbs.db
 
 # Runtime temporary uploads & SQLite runtime state (keep sample data & docs tracked)
-data/runtime/*.db
+data/runtime/*.db*
 data/uploads_tmp/
 *.Pt
 *.onnx
