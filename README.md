@@ -6,58 +6,50 @@ An end-to-end, mobile-first, **KISS (Keep It Simple, Stupid)** web application a
 
 ## 1. Problem Definition
 
-Current online and classroom teaching tools (e.g., fragmented LMS platforms, manual attendance sheets, generic video auto-summaries) suffer from high friction, poor real-time engagement, and a lack of deep LLM-driven pedagogical insights:
+Current online and classroom teaching tools (e.g., fragmented LMS platforms, manual attendance sheets, generic video auto-summaries) suffer from high friction, poor real-time engagement, and a lack of verifiable pedagogical automation:
 
 1. **Attendance Verification vs. Spoofing:** Traditional self-reported QR/link attendance is easily spoofed by absent students receiving links over messaging apps, while biometric face recognition raises privacy concerns and requires pre-enrolled face datasets.
 2. **Passive Classroom Communication:** Students hesitate to interrupt lectures or lack a structured channel to raise real-time/offline questions and upvote shared difficulties.
-3. **High-Friction Polling:** Existing polling platforms require complex setup rather than instant, on-the-spot comprehension checks inside the same web interface.
-4. **Shallow Lecture Summaries:** Default auto-generated summaries (e.g., standard Zoom summaries) fail to extract structured technical takeaways, student questions, and actionable follow-ups.
-5. **Isolated Homework Grading:** Reviewing student GitHub repositories manually does not scale and lacks automated architectural feedback and cross-student comparative analysis.
+3. **High-Friction Polling:** Existing polling platforms require external setup rather than instant, on-the-spot comprehension checks inside the same web interface.
+4. **Shallow Lecture Summaries:** Default auto-generated summaries fail to extract structured technical takeaways, student questions, and actionable follow-ups grounded strictly in the lecture content.
+5. **Isolated Homework Grading:** Reviewing student GitHub repositories manually does not scale and lacks automated static/LLM code inspection and cross-student comparative benchmarking.
 
 ---
 
 ## 2. Project Scope & Key Design Innovations
 
-This project designs and composes a unified, lightweight web application with two responsive views (**Lecturer Dashboard** for the classroom projector/laptop and **Student Mobile Web App** for smartphones/home browsers) covering five core features:
+This project implements a unified, lightweight **Tornado** web application (`app/`) with durable **SQLite** persistence (`app/storage.py`), server-side session RBAC (`app/auth.py`), and two responsive views (**Lecturer Dashboard** and **Student Mobile Web App**) covering five core features:
 
-### Feature 1 (Main Feature): Hotspot-Gated & AI Headcount Cross-Validated Attendance
-- **Dynamic Course Roster:** Not hardcoded to any single class. The lecturer can dynamically upload any course roster (`CSV` / `XLSX`) or manage student lists per course session.
-- **Physical Classroom Network Gate (`NetworkGuard`):** During class, the lecturer enables a laptop **Mobile Hotspot** (or local classroom router subnet, e.g., `192.168.137.x`) and projects a session QR code. Only devices physically inside the classroom connected to the lecturer's Hotspot can access the attendance check-in endpoint—blocking students at home or elsewhere on campus (e.g., cafeteria).
-- **Automated AI Headcount & Visual Seat Box Claiming:** The lecturer uploads a photo of the classroom. A Computer Vision / Vision-LLM pipeline automatically detects and counts every student in the room, drawing numbered bounding boxes (`#1 .. #N`) on the image.
-- **Self-Report + Cross-Validation:** Students scan the QR code, check their name from the dynamic roster, and claim their numbered bounding box on the classroom photo. The system cross-validates:
-  1. Network origin (Hotspot subnet verified).
-  2. Total self-reported check-ins ($N_{\text{reported}}$) vs. AI headcount ($N_{\text{counted}}$).
-  3. Duplicate or colliding bounding-box claims.
-- **Spreadsheet Export:** One-click export to offline/online spreadsheet (`CSV` / Excel-compatible `.xlsx`) containing student details, check-in timestamps, network verification status, claimed seat box ID, and headcount cross-validation status.
+### Feature 1 (Main Feature): Hotspot-Gated, Session-Bound & Neural CV Cross-Validated Attendance
+- **Dynamic Course Roster (`CSV` & Excel `.xlsx`):** Not hardcoded to any single class. Lecturers can upload any course roster (`CSV` or `.xlsx`), keyed strictly by unique `student_id` (preventing same-name overwrites), with automatic session/photo reset on course change.
+- **Server-Authoritative Auth & Physical Classroom Network Gate (`SessionManager` + `NetworkGuard`):** Lecturers authenticate via server-issued opaque `HttpOnly`/`Bearer` tokens; only devices physically connected to the lecturer's classroom Hotspot/LAN (`request.remote_ip`) can submit `/api/attendance/checkin`, while QR codes cryptographically bind check-ins to the active `session_id` + `session_token`.
+- **Genuine Pre-Trained Neural Headcount (`HeadcountService` — OpenCV YuNet ONNX):** Runs multi-scale + overlapping `2x2` tiled **OpenCV Zoo YuNet** (`app/models_cv/face_detection_yunet_2023mar.onnx`, 227 KB, 100% offline) to detect and number visible students (`#1 .. #N`), returning `0` on blank/adversarial images and never auto-opening or validating `0`-headcount photos.
+- **3-Step Mobile Wizard, Privacy & Spreadsheet Export:** Students explicitly select their seat (with mobile zoom, row filter pills, and `<canvas>` portrait crop), receive privacy-scoped state payloads (`< 4 KB`, no peer PII, `ETag`-cached `/api/attendance/photo_image`), see honest collision alerts even after session close, and lecturers export Excel-compatible UTF-8 BOM `CSV` reports.
 
 ### Feature 2: Real-Time & Offline Comments / Suggestions Board
-- Students submit questions, comments, or course suggestions either **in real time** during the lecture or **offline from home** (named or anonymous).
-- Fellow students can **upvote (`+1`)** existing comments so the lecturer immediately sees the most pressing topics on the dashboard.
+- Students submit named or anonymous questions in real time during class or offline from home, starting at `0` likes with toggleable single `+1` upvote per user, search/category filters, author/lecturer edit & delete, pinning, and official lecturer replies.
 
 ### Feature 3: On-the-Spot KISS Polls (In-App)
-- Lecturers launch instant polls using one-click templates or custom questions.
-- Active polls appear directly **inside the Student Web App** (no external OS push notifications required), and live bar-chart results update in real time on the lecturer's screen.
+- Lecturers launch instant preset or custom polls (rejecting duplicate options with `400`), with live percentage bars, vote switching/cancellation, locking/reopening, vote reset, deletion, and poll history inside the web app.
 
-### Feature 4: ML / LLM Lecture Video & Transcript Summarizer
-- Lecturers upload a recorded class transcript or video/audio recording (from Zoom, Meet, or Google Classroom) and receive a structured LLM summary: core engineering concepts, code examples discussed, student Q&A highlights, and action items—available to students both in class and from home.
+### Feature 4: Honest ML / LLM Lecture Video & Transcript Summarizer
+- Supports `.txt`/`.vtt`/`.srt` transcript upload (pure input-grounded **TF-Salience NLP** fallback + **Gemini 2.5 Flash** API with honest `engine_used` reporting) and direct video/audio recording upload (`.mp4`/`.webm`/`.mp3`/`.wav`/`.m4a` via Gemini multimodal API), plus lecturer editing and Markdown export.
 
-### Feature 5: Deep LLM Homework Review & Cross-Student Comparison
+### Feature 5: Real GitHub Homework Deep Review & Cross-Student Comparison
 - Accessible **both in class and remotely from home** (not restricted by the classroom Hotspot gate).
-- Students and lecturers submit one or more GitHub assignment repository URLs. The system fetches repository structure, `README.md`, tests, and source files, producing an LLM-driven deep architectural review (OOP design, modularity, testing coverage) alongside comparative benchmarking against peer submissions.
+- Strictly validates and canonicalizes `https://github.com/<owner>/<repo>` URLs, fetches real repository trees and raw `README`/source/test files via **GitHub REST API**, parses Python `ast` and multi-language code metrics (plus optional Gemini critique), displays the exact `files_inspected`, and exports ranked cohort CSV comparisons.
 
 ---
 
 ## 3. Hybrid Network Access Matrix (Classroom vs. Home)
 
-To support both strict physical attendance verification in the classroom and full remote learning from home, the architecture enforces per-feature network policy:
-
 | Feature | Inside Classroom (Lecturer Hotspot `192.168.137.x` / Local LAN) | Remote / Home / Campus Cafeteria (Public Internet URL) |
 |---|---|---|
-| **1. Attendance Check-In & Photo Box Claim** | **Allowed & Network-Verified** | **Locked** (Requires physical classroom Hotspot connection) |
+| **1. Attendance Check-In & Photo Box Claim** | **Allowed & Network-Verified** | **Locked (`403 Forbidden`)** — Requires physical classroom Hotspot |
 | **2. Real-Time / Offline Comments & `+1` Upvotes** | **Allowed** (Live mode) | **Allowed** (Offline mode) |
-| **3. On-the-Spot In-App Polls** | **Allowed** | **View-Only / Configurable** |
-| **4. Lecture Video ML Summary** | **Allowed** | **Allowed** |
-| **5. LLM Homework Deep Review & Comparison** | **Allowed** | **Allowed** |
+| **3. On-the-Spot In-App Polls** | **Allowed** | **Allowed / Live View** |
+| **4. Lecture Video / Transcript Summary** | **Allowed** | **Allowed** |
+| **5. Real GitHub Homework Review & Comparison** | **Allowed** | **Allowed** |
 
 ---
 
@@ -66,31 +58,32 @@ To support both strict physical attendance verification in the classroom and ful
 | To-Do # | Deliverable | Document / Path |
 |---|---|---|
 | **1** | Problem definition & project scope | [`README.md`](README.md) |
-| **3** | Technical-related tools report & real-life testing | [`docs/TOOLS_REPORT.md`](docs/TOOLS_REPORT.md) |
+| **3** | Technical-related tools report & reproducible benchmarks | [`docs/TOOLS_REPORT.md`](docs/TOOLS_REPORT.md) |
 | **4** | Statement of Work (SoW) | [`docs/SoW.md`](docs/SoW.md) |
 | **5** | Software Requirements Specification (SRS) | [`docs/SRS.md`](docs/SRS.md) |
 | **6** | Main Use Cases (Client Stories) | [`docs/USE_CASES.md`](docs/USE_CASES.md) |
 | **7 & 8** | Main Software Components, Class Diagrams & Sequence Diagrams | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| **9** | Testing Strategy (mapped to software components & classes — 26 passing tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
+| **9** | Testing Strategy (51 passing automated unit, security, CV, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
 | **RBAC & CRUD** | Full System Logic, State Machines & Role Permissions Specification | [`docs/SYSTEM_LOGIC_SPEC.md`](docs/SYSTEM_LOGIC_SPEC.md) |
-| **10–12** | KISS Web Application Demo (ISO/IEC 18004 QR, 3-Step Wizard) & Conclusion | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
+| **10–12** | KISS Tornado Web App Demo & 10-Minute Live Playbook | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
 
 ---
 
-## 5. Quickstart: Running the Web App & Automated Tests
+## 5. Quickstart: Installing, Running & Verifying
 
-### Launch the KISS Web Application (To-Do #10 & #11)
+### 1. Install Dependencies
 From the `Ex2_Teaching_Tool` directory:
+```powershell
+pip install -r requirements.txt
+```
 
+### 2. Launch the KISS Web Application (To-Do #10 & #11)
 ```powershell
 python -m app.main
 ```
+Open **`http://127.0.0.1:8000`** in your browser (Lecturer demo passcode: `1234`, overrideable via `LECTURER_PASSCODE` env var). Optional env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN`.
 
-Then open **`http://127.0.0.1:8000`** in your browser (or scan the projected QR code from a smartphone connected to the lecturer's Hotspot `http://192.168.137.1:8000`).
-
-### Run the Automated Unit & Integration Test Suite (To-Do #9)
-
+### 3. Run the Reproducible Automated Test Suite (51 Tests — To-Do #9)
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
-

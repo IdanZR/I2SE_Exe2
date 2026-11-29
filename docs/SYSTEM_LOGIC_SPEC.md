@@ -8,7 +8,7 @@
 ## 1. Identity, Authentication & Role-Based Access Control (RBAC)
 
 ### 1.1 User Roles & Identification
-Every HTTP request carries the authenticated user's identity (`X-User-Email`, `X-User-Role`) established during Login (`POST /api/auth/login`):
+Every authenticated HTTP request carries a server-issued opaque session token (via `HttpOnly; SameSite=Lax` cookie `smartclass_session` or `Authorization: Bearer <token>`) resolved by `SessionManager` (`app/auth.py`) after Login (`POST /api/auth/login`); client-forged role/email/IP headers are strictly ignored:
 - **Lecturer (`role = "lecturer"`):** Recognized automatically via institutional lecturer email (`boaz@ariel.ac.il`, `lecturer@ariel.ac.il`, `admin@ariel.ac.il`) or verified Lecturer Passcode (`1234`). Holds full administrative, moderation, session-control, and export privileges across all 5 modules.
 - **Student (`role = "student"`):** Identified by `(first_name, last_name, email)`. Automatically bound to their roster profile. Holds self-service privileges strictly scoped to **their own records** (cannot delete or modify another student's check-in, question, vote, or repository review).
 

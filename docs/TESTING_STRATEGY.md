@@ -1,41 +1,52 @@
 # Testing Strategy & Class Verification Matrix (To-Do #9)
 
-This document defines the multi-layered testing strategy for the KISS Web-Based Teaching Tool, explicitly mapping every software component and low-level class from [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) to automated unit, security, and end-to-end integration tests.
+This document defines the multi-layered testing strategy for the KISS Web-Based Teaching Tool, explicitly mapping every software component and low-level class from [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) to **51 reproducible automated unit, security, persistence, computer vision, and HTTP integration tests** in `tests/`.
 
 ---
 
 ## 1. Testing Pyramid & Principles
 
 1. **Unit Tests (Domain & Service Classes):**
-   - Test each service class (`NetworkGuard`, `RosterService`, `HeadcountService`, `AttendanceService`, `EngagementService`, `LLMService`) in complete isolation with deterministic inputs.
-2. **Security & Boundary Tests:**
-   - Verify that `NetworkGuard` permits classroom Mobile Hotspot IPs (`192.168.137.x`), classroom LAN IPs (`192.168.1.x`), and localhost (`127.0.0.1`), while strictly rejecting external public IPs (`84.108.x.x`, `8.8.8.8`) on `/api/attendance/checkin`.
-   - Verify that remote/home requests (`84.108.x.x`) **are allowed** on `/api/homework/compare`, `/api/video/summarize`, and `/api/comments`.
-3. **Computer Vision Ground-Truth Tests:**
-   - Verify `HeadcountService.detect_and_annotate()` on the real Ariel University classroom image (`data/classroom_photo.jpg`), asserting that all **36 students** receive valid, non-empty numbered `BoundingBox` instances (`#1 .. #36`) and a valid annotated JPEG image is produced.
-4. **End-to-End HTTP API Integration Tests:**
-   - Exercise the full HTTP lifecycle from dynamic CSV roster upload $\to$ session start $\to$ classroom photo upload $\to$ Hotspot student check-in $\to$ seat collision detection $\to$ Excel/CSV spreadsheet export.
+   - Test each domain service (`NetworkGuard`, `RosterService`, `HeadcountService`, `AttendanceService`, `EngagementService`, `LLMService`, `SessionManager`, `SQLiteStore`) in isolation with deterministic assertions.
+2. **Security, RBAC & Privacy Tests (`tests/test_security_sprint1.py`):**
+   - Verify unauthenticated calls receive `401 Unauthorized`.
+   - Verify students attempting to forge `X-User-Role: lecturer` or `X-Simulated-IP` headers are rejected with `403 Forbidden` across all 20 lecturer endpoints.
+   - Verify student `/api/state` contains zero peer roster PII and zero embedded base64 photos, and `/api/attendance/photo_image` enforces `ETag` (`304 Not Modified`) and closed-session blocking (`403`).
+3. **Computer Vision & Adversarial Negative-Control Tests (`tests/test_headcount.py`):**
+   - Verify OpenCV YuNet multi-scale detection on `data/classroom_photo.jpg` (detects 34 visible faces with valid in-bounds boxes and confidence $\ge 0.55$).
+   - Verify spatial generalization on horizontally flipped and left/right half-cropped photos.
+   - Verify **strict 0 detections** on solid gray images, 4:3 two-color adversarial images, synthetic skin-colored ellipses, and random noise — and verify `0`-detection photos never auto-open attendance or report `0 vs 0` as a 100% verified match.
+4. **Integrity, `.xlsx`, SQLite Persistence & AI Honesty Tests (`tests/test_sprint3_integrity.py`, `tests/test_sprint4_ai_honesty.py`):**
+   - Verify expired QR `session_id` / `session_token` links are rejected (`400`), explicit seat selection is required, seat collisions remain flagged after session close, same-name students with distinct IDs do not overwrite each other, `.xlsx` rosters import cleanly, roster switches reset session/photo state, duplicate poll options return `400`, and all state survives simulated server restarts via SQLite.
+   - Verify invalid GitHub URLs return `400`, trailing slashes canonicalize to identical scores and single entries, real AST analysis separates rich vs. empty repositories, photosynthesis transcripts never hallucinate OOP/Hotspot text, Gemini failures label fallback honestly, and video/audio uploads validate API availability and multimodal responses.
 
 ---
 
-## 2. Class-to-Test Traceability Matrix (Addressing To-Do #7 & #8 Classes)
+## 2. Class-to-Test Traceability Matrix (51 Automated Tests)
 
-| Component / Class (`docs/ARCHITECTURE.md`) | Key Methods Tested | Test Suite File | Specific Verification Cases |
+| Component / Class (`docs/ARCHITECTURE.md`) | Key Methods Tested | Test Suite File | Automated Test Count & Specific Verification Cases |
 |---|---|---|---|
-| **`NetworkGuard`** (`app/network_guard.py`) | `is_classroom_network()`, `verify_attendance_access()` | `tests/test_network_guard.py` | • Accepts Hotspot subnet `192.168.137.0/24` (e.g., `192.168.137.45`).<br>• Rejects external home/cafeteria IPs (`84.108.12.34`, `142.250.1.1`).<br>• Handles simulated network mode toggle (`hotspot` vs. `remote`) for live class demo. |
-| **`RosterService` & `StudentRecord`** (`app/roster_service.py`, `app/models.py`) | `load_from_csv_text()`, `add_student()`, `get_roster()` | `tests/test_attendance_and_roster.py` | • Dynamic loading of different course CSV rosters (not fixed to one class).<br>• Handles UTF-8 BOM, Hebrew/English student names, and flexible column headers.<br>• Rejects empty/malformed CSVs gracefully. |
-| **`HeadcountService` & `BoundingBox`** (`app/headcount_service.py`, `app/models.py`) | `detect_and_annotate()` | `tests/test_headcount.py` | • Runs on real `data/classroom_photo.jpg` ($2000\times 1500$) and verifies $N_{\text{counted}} = 36$ numbered boxes (`#1 .. #36`).<br>• Verifies box coordinates lie strictly within image bounds $0 \le x_1 < x_2 \le W$, $0 \le y_1 < y_2 \le H$.<br>• Tests synthetic classroom images of arbitrary resolution. |
-| **`AttendanceService`, `AttendanceCheckIn` & `ValidationReport`** (`app/attendance_service.py`) | `start_session()`, `record_photo_headcount()`, `check_in()`, `cross_validate()`, `export_csv()` | `tests/test_attendance_and_roster.py` | • Verifies QR session creation.<br>• Verifies `is_count_matched == True` when $N_{\text{reported}} == N_{\text{counted}}$ and zero collisions.<br>• Detects seat box collision when two students claim box `#5`.<br>• Detects count mismatch when $N_{\text{reported}} \neq N_{\text{counted}}$.<br>• Verifies UTF-8 BOM CSV spreadsheet export content. |
-| **`EngagementService`, `CommentItem` & `Poll`** (`app/engagement_service.py`) | `add_comment()`, `upvote_comment()`, `resolve_comment()`, `create_poll()`, `vote_poll()` | `tests/test_engagement_and_llm.py` | • Named vs. Anonymous comment creation (`live` and `offline` modes).<br>• Deduplicated `+1` upvoting per voter and descending upvote sorting.<br>• Instant KISS poll creation, single-vote enforcement per student, and live percentage calculation. |
-| **`LLMService`, `LectureSummary` & `RepoReviewResult`** (`app/llm_service.py`) | `summarize_transcript()`, `review_repository()`, `compare_repositories()` | `tests/test_engagement_and_llm.py` | • Generates structured `LectureSummary` from recorded class transcript.<br>• Generates `RepoReviewResult` scores (`oop_score`, `docs_score`, `tests_score`) and multi-student comparative matrix (`compare_repositories()`). |
-| **HTTP Web Controller** (`app/main.py`) | All REST endpoints (`/api/*`) | `tests/test_api.py` | • Full HTTP status & JSON contract verification, including `403 Forbidden` when checking in from a remote home network vs. `200 OK` when using Homework Review from home. |
+| **`SessionManager` & Auth/Privacy** (`app/auth.py`, `app/main.py`) | `create_session()`, `get_session()`, `revoke_session()`, `require_lecturer()` | `tests/test_security_sprint1.py` | **5 tests:** `401` unauthenticated rejection; `403` on all 20 lecturer endpoints with forged headers; student PII minimization; `ETag`/`304` cached photo streaming; logout token revocation. |
+| **`NetworkGuard`** (`app/network_guard.py`) | `is_classroom_network()`, `verify_attendance_access()` | `tests/test_network_guard.py` | **4 tests:** Accepts Windows Hotspot `192.168.137.0/24` and local LAN/localhost; rejects external public IPs (`84.108.x.x`); explicit remote mode blocks localhost demo. |
+| **`HeadcountService` & `BoundingBox`** (`app/headcount_service.py`) | `detect_and_annotate()`, `_detect_faces_multiscale()`, `_nms_merge()` | `tests/test_headcount.py` | **6 tests:** Real YuNet detection on `classroom_photo.jpg`; spatial generalization (flip + left/right crops); solid gray $\to 0$; adversarial 4:3 two-color $\to 0$; synthetic skin ellipses & noise $\to 0$; zero-headcount never auto-opens or marks 100% match. |
+| **`RosterService` & `AttendanceService`** (`app/roster_service.py`, `app/attendance_service.py`) | `load_from_csv_text()`, `load_from_xlsx_bytes()`, `check_in()`, `cross_validate()`, `export_csv()` | `tests/test_attendance_and_roster.py` | **4 tests:** Dynamic multi-course roster switching; exact match & UTF-8 BOM CSV export; seat collision detection; blocked remote IP attempt counting. |
+| **`AttendanceService`, `RosterService`, `EngagementService`, `SQLiteStore`** | QR binding, explicit seat guard, `.xlsx` parser, `reset_for_new_roster()`, `SQLiteStore.save_context()/load_context()` | `tests/test_sprint3_integrity.py` | **8 tests:** Stale QR rejection; explicit seat selection required; collision state persists after close; same-name distinct-ID isolation; roster switch resets photo/session; `.xlsx` Excel import; duplicate poll option `400`; full SQLite restart persistence. |
+| **`EngagementService` & `LLMService`** (`app/engagement_service.py`, `app/llm_service.py`) | `add_comment()`, `upvote_comment()`, `create_poll()`, `vote_poll()`, `summarize_transcript()`, `review_repository()` | `tests/test_engagement_and_llm.py` | **5 tests:** 0 initial likes + toggleable single like; live/offline sorting; poll vote & unvote; transcript summarization; homework deep review & peer comparison. |
+| **`LLMService` (AI Honesty & GitHub AST)** (`app/llm_service.py`) | `canonicalize_github_url()`, `_analyze_repo_payload()`, `_extractive_summarize()`, `summarize_media()` | `tests/test_sprint4_ai_honesty.py` | **7 tests:** Rejects invalid URLs (`400`); trailing-slash canonicalization; rich vs. empty repo AST score separation; photosynthesis transcript (zero OOP/Hotspot hallucination); honest Gemini failure fallback label; multimodal `.mp4` upload path. |
+| **Tornado HTTP API Controller** (`app/main.py`) | All REST endpoints (`/api/*`) | `tests/test_api.py` | **12 tests:** End-to-end HTTP login, closed-gate enforcement, Hotspot vs. remote `403`, single-like enforcement, remote homework/comments, CSV export, lecturer passcode, cancel/revoke/manual mark, comment RBAC, poll lifecycle, summary/homework CRUD, blank photo upload guard. |
 
 ---
 
-## 3. Running the Automated Test Suite
+## 3. Running the Complete Reproducible Test Suite
 
-Run all unit and integration tests from the `Ex2_Teaching_Tool` root directory:
+Run all **51 automated unit & HTTP integration tests** from the `Ex2_Teaching_Tool` root directory:
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+Validate frontend JavaScript syntax:
+
+```powershell
+node --check app/static/app.js
 ```

@@ -45,7 +45,7 @@ The work package comprises system design, real-world tool benchmarking, object-o
 | **M2 — Requirements & Use Cases** | `docs/SRS.md`, `docs/USE_CASES.md` | Functional (`FR`) & Non-Functional (`NFR`) requirements, network access matrix, and client stories. | To-Do #5, #6 |
 | **M3 — Architecture & OOD Diagrams** | `docs/ARCHITECTURE.md` | High-level software components, low-level UML Class Diagrams, and Sequence Diagrams. | To-Do #7, #8 |
 | **M4 — Testing Strategy & Tools Report** | `docs/TESTING_STRATEGY.md`, `docs/TOOLS_REPORT.md` | Component-mapped testing strategy and empirical benchmark of CV headcount & LLM tools on real classroom data. | To-Do #3, #9 |
-| **M5 — Web App Composition & Verification** | `app/`, `tests/`, `docs/CONCLUSION.md` | Working KISS web application (FastAPI + Mobile/Lecturer UI), automated unit/integration tests, and 10-minute class demo script & conclusion. | To-Do #10, #11, #12 |
+| **M5 — Web App Composition & Verification** | `app/`, `tests/`, `docs/CONCLUSION.md` | Working KISS web application (Tornado + SQLite + Mobile/Lecturer UI), 51 automated unit/integration tests, and 10-minute class demo script & conclusion. | To-Do #10, #11, #12 |
 
 ---
 

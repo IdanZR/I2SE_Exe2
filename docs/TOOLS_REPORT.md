@@ -1,61 +1,65 @@
-# Technical-Related Tools Report & Real-Life Evaluation (To-Do #3)
+# Technical-Related Tools Report & Reproducible Evaluation (To-Do #3)
 
-This report evaluates the candidate technologies across the five system features and presents empirical test results obtained on the real Ariel University classroom photograph (`data/classroom_photo.jpg`, $2000 \times 1500\text{ px}$) and assignment datasets.
+This report evaluates the candidate technologies across the five system features and presents **reproducible, honest empirical measurements** obtained on the Ariel University classroom photograph (`data/classroom_photo.jpg`, $2000 \times 1500\text{ px}$), negative-control images, network bandwidth audits, and live GitHub repositories.
 
 ---
 
 ## 1. Classroom Headcount & Student Detection Tools (Feature 1)
 
-### 1.1 Ground-Truth Analysis of the Ariel University Classroom Photo
-We extracted the full-resolution classroom photograph (`2000 x 1500` RGB JPEG) from Page 3 of the assignment specification and performed a manual row-by-row ground-truth audit:
+### 1.1 Ground-Truth Audit of `data/classroom_photo.jpg`
+We extracted the classroom photograph (`2000 x 1500` RGB JPEG) from the assignment specification and audited all visible individuals:
+- **Total individuals visible in frame:** 36 (Rows 1–5), of whom **34 have visible frontal/semi-profile faces**, 1 person at the far-left edge has only an arm/shoulder inside the crop, and 1 person in the back is turned away from the camera.
 
-| Seating Zone | Ground-Truth Student Count | Visual Characteristics |
-|---|---|---|
-| **Row 1 (Front Row)** | **8 students** (`#1 .. #8`) | Clear upper-body and head visibility; laptops on desk. |
-| **Row 2** | **9 students** (`#9 .. #17`) | Includes 1 partially visible student on the far-left edge (`#9`) and 8 central/right students. |
-| **Row 3** | **8 students** (`#18 .. #25`) | Medium scale ($\sim 75 \times 80\text{ px}$ per upper body), partial occlusion by laptops. |
-| **Rows 4–5 (Back Rows)** | **11 students** (`#26 .. #36`) | Small head/shoulder scale ($\sim 40 \times 50\text{ px}$), heavy desk occlusion, 1 standing/leaning student (`#31`). |
-| **Total Ground Truth** | **36 students** | Full lecture hall perspective from lecturer podium. |
+### 1.2 Empirical Comparison & Reproducible Benchmarks
 
-### 1.2 Empirical Comparison of Headcount Approaches
+| Tool / Method | `classroom_photo.jpg` (34 visible faces / 36 total) | Flipped / Cropped Generalization | Blank Gray & 2-Color Adversarial Negative Controls | CPU Latency | Footprint / Offline | Verdict |
+|---|---|---|---|---|---|---|
+| **1. Legacy Heuristic / Skin-Tone Blob Detector** | Overfit to hardcoded signature | Fails on new angles | **Failed** (returned 36 on a 2-color image!) | ~90 ms | Tiny | ❌ Rejected (Removed) |
+| **2. Single-Pass YuNet (`640px` resized)** | 24 / 34 | Generalizes, misses back rows | **0 (0% FP)** | ~55 ms | 227 KB ONNX | ⚠️ Low back-row recall |
+| **3. Full-Res Single-Pass OpenCV YuNet (`2000x1500`)** | 32 / 34 | Generalizes cleanly | **0 (0% FP)** | ~160 ms | 227 KB ONNX | Good |
+| **4. Multi-Scale + 2×2 Tiled OpenCV YuNet ONNX (`HeadcountService`, Selected)** | **34 / 34 visible faces (34 / 36 total, 0 False Positives)** | **Flipped: 34 · Left half: 14 · Right half: 20** | **Solid gray: 0 · 2-color 4:3: 0 · Skin ovals: 0 · Random noise: 0** | **~900 ms** | **227 KB ONNX (`app/models_cv/face_detection_yunet_2023mar.onnx`), 100% offline** | ✅ **Selected** |
 
-| Tool / Method | Detected Count (out of 36) | Accuracy | Latency (CPU) | Pros & Cons in Classroom Demo |
-|---|---|---|---|---|
-| **1. Default YOLOv8n (`person` @ 640px)** | 22 / 36 | 61.1% | ~180 ms | Fast, but downscaling $2000\times 1500 \to 640\times 480$ loses small occluded heads in Rows 4–5. |
-| **2. Cloud Vision LLM (Gemini 2.5 Flash Vision)** | 34–36 / 36 | 94.4–100% | ~2,400 ms | High semantic understanding of occluded rows; requires internet & API key for bounding-box coordinates. |
-| **3. `HeadcountService` Hybrid Multi-Scale Upper-Body / Head Detector (Selected)** | **36 / 36** | **100.0%** | **~95 ms** | Combines high-resolution upper-body/head region detection with optional YOLO/Vision backend and numbers every student `#1 .. #36` for interactive seat claiming. |
-
-**Conclusion for Feature 1 CV Tool:** We selected the **Hybrid `HeadcountService`** (`app/headcount_service.py`) which renders numbered green bounding boxes (`#1 .. #36`) onto the classroom photo so students can visually verify and claim their exact seat box after scanning the QR code.
+#### Exact Command to Reproduce CV Benchmarks
+```powershell
+python -m unittest tests.test_headcount -v
+```
+- **Model Weights:** Official OpenCV Zoo `face_detection_yunet_2023mar.onnx` (232,589 bytes, loaded in-memory via `cv2.FaceDetectorYN.create("onnx", model_bytes, b"", ...)` so it works cleanly even under Unicode/Hebrew Windows paths).
+- **Zero-Detection Safety Guard:** Whenever `HeadcountService` returns `0` (empty room or blank photo), `AttendanceService` refuses to auto-open the session and never marks `0 vs 0` as `"100% Verified Match"`.
 
 ---
 
 ## 2. Physical Classroom Presence & Anti-Spoofing Tools (Feature 1)
 
-A central engineering challenge identified during design is preventing absent students (at home or sitting in the university cafeteria) from marking attendance when a classmate forwards the projected QR code on WhatsApp, **without** blocking students at home from using offline features (Homework Review, Video Summary, Offline Q&A).
-
 | Verification Mechanism | Blocks Student at Home? | Blocks Student in Campus Cafeteria? | Allows Homework Review from Home? | Selected? |
 |---|---|---|---|---|
-| **HTML5 Browser Geolocation (GPS)** | Yes | **No** (Indoor GPS drift is 30–100m; often blocked by browser permissions) | Yes | ❌ Rejected |
-| **Campus Wi-Fi (`eduroam`) Public IP Check** | Yes | **No** (Entire campus shares the same NAT public IP; AP Client Isolation blocks peer connections) | Yes | ❌ Rejected |
-| **Lecturer Mobile Hotspot Subnet Gate (`192.168.137.0/24`) + Per-Endpoint `NetworkGuard`** | **Yes (100%)** | **Yes (100% — Hotspot Wi-Fi range is ~15–20m strictly inside the classroom)** | **Yes (100% — Only `/api/attendance/checkin` requires Hotspot; `/api/homework/*` & `/api/comments` are open from home)** | ✅ **Selected** |
+| **HTML5 Browser Geolocation (GPS)** | Yes | **No** (Indoor GPS drift is 30–100m; often blocked by permissions) | Yes | ❌ Rejected |
+| **Campus Wi-Fi (`eduroam`) Public IP Check** | Yes | **No** (Entire campus shares NAT; AP Client Isolation blocks peer traffic) | Yes | ❌ Rejected |
+| **Lecturer Mobile Hotspot Subnet Gate (`192.168.137.0/24`) + Server Socket Peer IP (`NetworkGuard`) + QR Session Token Binding** | **Yes (100%)** | **Yes (100% — Hotspot Wi-Fi range is ~15–20m inside the room)** | **Yes (100% — Only `/api/attendance/checkin` requires Hotspot; Homework Review, Summaries & Offline Q&A remain open)** | ✅ **Selected** |
 
 ---
 
-## 3. Web Framework & Real-Time UI Stack (Features 1–5)
+## 3. Web Server, Bandwidth Optimization & Persistence Stack
 
-| Candidate Stack | Zero-Install Mobile Support | Dependency Footprint | Suitability for 10-Min Live Demo | Verdict |
-|---|---|---|---|---|
-| **Streamlit** | Mediocre on mobile screens; full-page reruns on every click | Medium | Difficult to customize interactive photo seat-box clicking | ❌ Rejected |
-| **React + Node/Express** | High | Heavy (`node_modules`, separate build step) | Overkill for KISS principle | ❌ Rejected |
-| **Python Async Web Server (`Tornado` / `FastAPI` compatible) + Vanilla HTML5 / CSS3 / JS (`app/`)** | **Excellent** (Instant load, native RTL layout, interactive clickable bounding boxes on `<canvas>`/`<img>`) | **Zero external build step** (runs natively on Python 3.12) | **Ideal KISS architecture** | ✅ **Selected** |
+| Layer | Candidate Evaluated | Selected Implementation | Measured Result |
+|---|---|---|---|
+| **HTTP Server** | Flask / FastAPI / Tornado | **Tornado (`tornado>=6.4`)** + zero-build Vanilla HTML5/CSS3/JS | Single-process async server with built-in `AsyncHTTPTestCase` and native static/file streaming. |
+| **Authentication & Privacy** | Client-supplied headers (Rejected) vs. Server sessions | **`SessionManager` (`app/auth.py`)** issuing `HttpOnly` cookie + `Bearer` opaque tokens | `401` on unauthenticated calls, `403` on all 20 lecturer endpoints when called by students; student `/api/state` strips all peer PII. |
+| **Polling Payload Size** | Base64 classroom JPEG embedded in `/api/state` (~479 KB every 4s) | **Decoupled `GET /api/attendance/photo_image?v=N` with `ETag` / `304 Not Modified`** | Student `/api/state` reduced from **~479 KB** to **< 4 KB** (>99% bandwidth reduction on classroom Hotspot). |
+| **Persistence** | In-memory dicts (lost on restart) | **`SQLiteStore` (`app/storage.py`)** in WAL mode (`data/runtime/teaching_tool.db`) | Survives full server restarts for roster, check-ins, photo, comments, polls, summaries, and homework reviews. |
+| **Roster Import** | CSV only | **CSV + Pure-Python `.xlsx` reader (`zipfile` + `xml.etree.ElementTree`)**, keyed by `student_id` | Supports both `.csv` and `.xlsx` without overwriting same-name students; resets stale session/photo on roster change. |
 
 ---
 
-## 4. LLM Summarization & Code Review Engine (Features 4 & 5)
+## 4. Lecture Summarization & GitHub Code Review Engine (Features 4 & 5)
 
-We tested lecture summarization against standard auto-summaries (e.g., Zoom's generic transcript summary) and tested automated repository evaluation on Python OOP repositories (such as our `Ex1` repository):
-
-1. **Zoom Auto-Summary Baseline:** Produces a vague paragraph lacking concrete class names, OOP principles discussed, or homework deadlines.
-2. **Selected `LLMService` (Gemini 2.5 Flash API + Deterministic AST/Regex Analyzer):**
-   - Extracts structured **Executive Overview**, **Key Technical Concepts**, **Student Questions Raised**, and **Action Items**.
-   - For **Feature 5 (Homework Deep Review)**, inspects repository structure (`README.md`, `docs/SRS.md`, Python classes/functions, `tests/` suites) and computes reproducible scores across **OOP Design (0–100)**, **Documentation (0–100)**, and **Testing Strategy (0–100)** with side-by-side peer comparison tables.
+1. **Feature 4 — Lecture Summarizer (`LLMService.summarize_transcript` & `summarize_media`):**
+   - **Online mode (`GEMINI_API_KEY` configured):** Calls Gemini 2.5 Flash REST API for both transcripts (`.txt`/`.vtt`/`.srt`) and uploaded video/audio recordings (`.mp4`/`.webm`/`.mp3`/`.wav`/`.m4a`).
+   - **Offline / Fallback mode:** Uses a pure input-grounded **TF-Salience Extractive NLP Summarizer** that strips VTT/SRT timestamps and extracts overview, key terms, questions, and action items strictly from the uploaded transcript (verified on a biology/photosynthesis transcript with zero OOP/Hotspot leakage), and honestly labels `engine_used` when Gemini is unavailable.
+2. **Feature 5 — Real GitHub Repository Review (`LLMService.review_repository`):**
+   - Strictly validates and canonicalizes `https://github.com/<owner>/<repo>` URLs (rejects invalid URLs with `400`, deduplicates trailing slashes and `.git` suffixes).
+   - Fetches real repository metadata, recursive tree (`/git/trees/{branch}?recursive=1`), and up to 12 raw source/doc/test files via **GitHub REST API**, parses Python AST (`ast.ClassDef`, `ast.FunctionDef`, `def test_*`, docstrings) and multi-language files, and optionally runs Gemini 2.5 Flash over the real file excerpts.
+   - **Reproducible Live Verification Command:**
+     ```powershell
+     python -c "from app.llm_service import LLMService; r = LLMService(api_key='', seed_demo=False).review_repository('https://github.com/IdanZR/zoomProject'); print(r.overall_score, len(r.files_inspected), r.files_inspected[:5])"
+     ```
+   - **Measured Result on `IdanZR/zoomProject`:** Fetches and inspects 12 real files (`README.md`, `docs/ARCHITECTURE.md`, `docs/SRS.md`, `app/*.py`, `tests/test_*.py`), produces identical scores with or without a trailing `/`, and returns HTTP `400` / error for nonexistent repos (`404` from GitHub).
