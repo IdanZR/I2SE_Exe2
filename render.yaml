@@ -1,6 +1,10 @@
-# Render Blueprint — One-Click Permanent HTTPS Public Portal
-# Exposes ONLY the Public Surface (Discussion, Polls, Lecture Summaries, Homework Review).
-# Classroom Attendance & Roster endpoints return 403 Forbidden and never leak classroom photos or QR codes.
+# Render Blueprint — One-Click Permanent HTTPS Course Portal (Zero Lecturer Setup!)
+# Uses SMARTCLASS_SURFACE=cloud (Cloud Hotspot-IP Pinning):
+# - Lecturer simply turns on Mobile Hotspot and opens the permanent HTTPS URL in Chrome.
+# - Opening Attendance / uploading a photo pins the Lecturer's outgoing Hotspot NAT IP.
+# - Students on the Lecturer's Hotspot share that NAT IP -> verified for QR + seat check-in.
+# - Students at home / on own cellular have a different IP -> Attendance blocked (403),
+#   while Discussion, Live Polls, Lecture Summaries & Homework Review stay open 24/7!
 services:
   - type: web
     name: ariel-smartclass
@@ -13,7 +17,9 @@ services:
       - key: PYTHON_VERSION
         value: "3.12.7"
       - key: SMARTCLASS_SURFACE
-        value: "public"
+        value: "cloud"
+      - key: SMARTCLASS_TRUST_PROXY
+        value: "1"
       - key: SMARTCLASS_DEMO_MODE
         value: "1"
       - key: LECTURER_PASSCODE

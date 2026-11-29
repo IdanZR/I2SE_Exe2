@@ -133,11 +133,43 @@ class BaseAPIHandler(tornado.web.RequestHandler):
 
     def initialize(self, ctx: ApplicationContext, surface: str = "classroom") -> None:
         self.ctx = ctx
-        self.surface = surface if surface in ("classroom", "public") else "classroom"
+        self.surface = surface if surface in ("classroom", "public", "cloud") else "classroom"
 
     @property
     def is_public_surface(self) -> bool:
         return self.surface == "public"
+
+    @property
+    def is_cloud_surface(self) -> bool:
+        return self.surface == "cloud"
+
+    def _trust_proxy_headers(self) -> bool:
+        if self.is_cloud_surface:
+            return True
+        return os.environ.get("SMARTCLASS_TRUST_PROXY", "0").strip().lower() in ("1", "true", "yes")
+
+    def get_effective_protocol(self) -> str:
+        if self._trust_proxy_headers():
+            proto = self.request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+            if proto in ("http", "https"):
+                return proto
+        return self.request.protocol or "http"
+
+    def check_classroom_network(self, client_ip: str) -> bool:
+        """
+        Verify classroom Hotspot access according to the active listener surface:
+        - 'public' (local Cloudflare Tunnel): ALWAYS False.
+        - 'cloud' (hosted 1-URL portal): Strict match against the lecturer's pinned Hotspot NAT IP.
+        - 'classroom' (local Hotspot laptop): Standard local LAN/Hotspot subnets (or pinned IP).
+        """
+        if self.is_public_surface:
+            return False
+        pinned = self.ctx.attendance_service.authorized_classroom_ip
+        return self.ctx.network_guard.is_classroom_network(
+            client_ip,
+            pinned_classroom_ip=pinned,
+            allow_local_subnets=(not self.is_cloud_surface),
+        )
 
     def require_classroom_surface(self) -> bool:
         """Strictly reject attendance/roster requests arriving via the public/tunnel listener."""
@@ -192,12 +224,24 @@ class BaseAPIHandler(tornado.web.RequestHandler):
         return session
 
     def get_client_ip(self) -> str:
-        """Read socket peer IP strictly; honor simulated IP header only when enabled for tests."""
+        """
+        Resolve client IP strictly:
+        - In test mode (allow_test_ip_headers=True): honors X-Simulated-IP.
+        - In Cloud mode / behind trusted proxy (Render/Cloudflare): reads edge-verified
+          CF-Connecting-IP / True-Client-IP / X-Forwarded-For so students on the lecturer's
+          Hotspot share the lecturer's exact outgoing NAT IP.
+        - Otherwise (local LAN): uses socket peer remote_ip strictly (never spoofable headers).
+        """
         if self.ctx.allow_test_ip_headers:
             sim_ip = self.request.headers.get("X-Simulated-IP", "").strip()
             if sim_ip:
-                return sim_ip
-        return self.request.remote_ip or "127.0.0.1"
+                return self.ctx.network_guard.normalize_ip(sim_ip)
+        if self._trust_proxy_headers():
+            for header_name in ("CF-Connecting-IP", "True-Client-IP", "X-Forwarded-For"):
+                val = self.request.headers.get(header_name, "").strip()
+                if val:
+                    return self.ctx.network_guard.normalize_ip(val)
+        return self.ctx.network_guard.normalize_ip(self.request.remote_ip or "127.0.0.1")
 
     def get_json_body(self) -> Dict[str, Any]:
         if not self.request.body:
@@ -473,33 +517,58 @@ class StateHandler(BaseAPIHandler):
         elif viewer_role == "lecturer":
             qr_host_override = self.get_argument("qr_host", default="").strip()
             host_header = self.request.host or ""
-            ips = self.ctx.network_guard.detect_host_lan_ips()
-            pref_ip = ips.get("preferred_qr_ip", ips["lan_ip"])
-            c_port = self.ctx.classroom_port
+            proto = self.get_effective_protocol()
 
-            if qr_host_override:
-                effective_host = (
-                    qr_host_override if ":" in qr_host_override else f"{qr_host_override}:{c_port}"
-                )
-            elif not host_header or host_header.startswith("127.") or host_header.startswith("localhost"):
-                effective_host = f"{pref_ip}:{c_port}"
+            if self.is_cloud_surface:
+                effective_host = qr_host_override or host_header or "localhost:8000"
             else:
-                effective_host = host_header
+                ips = self.ctx.network_guard.detect_host_lan_ips()
+                pref_ip = ips.get("preferred_qr_ip", ips["lan_ip"])
+                c_port = self.ctx.classroom_port
+                if qr_host_override:
+                    effective_host = (
+                        qr_host_override if ":" in qr_host_override else f"{qr_host_override}:{c_port}"
+                    )
+                elif not host_header or host_header.startswith("127.") or host_header.startswith("localhost"):
+                    effective_host = f"{pref_ip}:{c_port}"
+                else:
+                    effective_host = host_header
 
             base_url = (
-                f"{self.request.protocol}://{effective_host}/"
+                f"{proto}://{effective_host}/"
                 f"?session={self.ctx.attendance_service.session_id}"
                 f"&token={self.ctx.attendance_service.session_token}"
             )
             attendance_payload = self.ctx.attendance_service.get_session_state(base_url=base_url)
-            is_classroom_net = self.ctx.network_guard.is_classroom_network(client_ip)
+            is_classroom_net = True if self.is_cloud_surface else self.check_classroom_network(client_ip)
         else:
-            attendance_payload = self.ctx.attendance_service.get_student_session_state(
-                student_name=session.full_name,
-                student_email=session.email,
-                student_id=session.student_id,
-            )
-            is_classroom_net = self.ctx.network_guard.is_classroom_network(client_ip)
+            is_classroom_net = self.check_classroom_network(client_ip)
+            if self.is_cloud_surface and not is_classroom_net:
+                attendance_payload = {
+                    "access_surface": "cloud",
+                    "attendance_blocked_public": True,
+                    "course_name": self.ctx.roster_service.course_name,
+                    "is_open": False,
+                    "photo_url": "",
+                    "detected_boxes": [],
+                    "qr_svg": "",
+                    "qr_url": "",
+                    "session_id": "",
+                    "session_token": "",
+                    "roster": [],
+                    "check_ins": [],
+                    "public_notice": (
+                        "אתם מחוברים מרחוק (מהבית או מסלולר — כתובת הרשת אינה תואמת ל-Hotspot של המרצה). "
+                        "דיון, סקרים, סיכומי הרצאות וסקירת מטלות זמינים כאן כרגיל. "
+                        "לסימון נוכחות יש להתחבר ל-Hotspot של המרצה בכיתה ולסרוק את קוד ה-QR."
+                    ),
+                }
+            else:
+                attendance_payload = self.ctx.attendance_service.get_student_session_state(
+                    student_name=session.full_name,
+                    student_email=session.email,
+                    student_id=session.student_id,
+                )
 
         self.write_json({
             "demo_mode": self.ctx.demo_mode,
@@ -534,6 +603,12 @@ class AttendancePhotoImageHandler(BaseAPIHandler):
         if session.role != "lecturer" and not self.ctx.attendance_service.is_open:
             self.write_json(
                 {"ok": False, "error": "תמונת הכיתה זמינה לצפייה רק כאשר סבב הנוכחות פתוח."},
+                status=403,
+            )
+            return
+        if self.is_cloud_surface and session.role != "lecturer" and not self.check_classroom_network(self.get_client_ip()):
+            self.write_json(
+                {"ok": False, "error": "תמונת הכיתה זמינה לצפייה רק בחיבור ל-Hotspot של המרצה בכיתה."},
                 status=403,
             )
             return
@@ -663,6 +738,8 @@ class AttendanceStartHandler(BaseAPIHandler):
         body = self.get_json_body()
         course_name = body.get("course_name", "")
         with self.ctx.state_lock:
+            if self.is_cloud_surface:
+                self.ctx.attendance_service.pin_classroom_ip(self.get_client_ip())
             state = self.ctx.attendance_service.start_session(course_name=course_name)
             self.ctx.persist()
         self.write_json({"ok": True, "attendance": state})
@@ -679,6 +756,8 @@ class AttendanceToggleOpenHandler(BaseAPIHandler):
             else (not self.ctx.attendance_service.is_open)
         )
         try:
+            if self.is_cloud_surface and target:
+                self.ctx.attendance_service.pin_classroom_ip(self.get_client_ip())
             state = self.ctx.attendance_service.set_session_open(target)
             self.ctx.persist()
             self.write_json({"ok": True, "is_open": state["is_open"], "attendance": state})
@@ -767,6 +846,8 @@ class AttendancePhotoHandler(BaseAPIHandler):
                     )
                     return
                 had_checkins = len(self.ctx.attendance_service.check_ins) > 0
+                if self.is_cloud_surface and count > 0:
+                    self.ctx.attendance_service.pin_classroom_ip(self.get_client_ip())
                 state = self.ctx.attendance_service.record_photo_headcount(
                     count=count,
                     boxes=boxes,
@@ -835,6 +916,7 @@ class AttendanceCheckInHandler(BaseAPIHandler):
                 student_id=student_id,
                 session_id=qr_session_id,
                 session_token=qr_session_token,
+                allow_local_subnets=(not self.is_cloud_surface),
             )
             self.ctx.persist()
             att_view = (
@@ -1455,12 +1537,16 @@ def create_app(
     surface: str = "classroom",
 ) -> tornado.web.Application:
     """
-    Build a Tornado Application bound to either:
-    - surface='classroom': Full classroom/Hotspot listener (Attendance + QR + Roster + Course Modules)
-    - surface='public': Public/Cloudflare Tunnel listener (Discussion, Polls, Summaries, Homework ONLY;
+    Build a Tornado Application bound to one of three surfaces:
+    - surface='classroom': Local classroom/Hotspot listener (Attendance + QR + Roster + Course Modules)
+    - surface='public': Local Cloudflare Tunnel listener (Discussion, Polls, Summaries, Homework ONLY;
       all Attendance/Roster routes return 403 and /api/state omits classroom photo, QR, and roster PII).
+    - surface='cloud': Hosted 1-URL portal (Render/Railway): Lecturer opens Attendance directly in the
+      browser (no local server needed), which pins the Lecturer's outgoing Hotspot NAT IP so students
+      on the Lecturer's Hotspot can check in while home/cellular students are blocked (403) from
+      attendance but still access Polls, Discussion, Summaries & Homework 24/7.
     """
-    if surface not in ("classroom", "public"):
+    if surface not in ("classroom", "public", "cloud"):
         raise ValueError(f"Unsupported surface: {surface!r}")
 
     if ctx is None:
@@ -1562,10 +1648,10 @@ def resolve_server_config(
     - SMARTCLASS_SURFACE=dual      -> Default local mode: Classroom (:8000) + Public Tunnel Origin (127.0.0.1:8001).
     """
     raw_mode = os.environ.get("SMARTCLASS_SURFACE", "dual").strip().lower()
-    mode = raw_mode if raw_mode in ("dual", "public", "classroom") else "dual"
+    mode = raw_mode if raw_mode in ("dual", "public", "classroom", "cloud") else "dual"
     cloud_port_env = os.environ.get("PORT", "").strip()
 
-    if mode in ("public", "classroom"):
+    if mode in ("public", "classroom", "cloud"):
         bind_port = int(
             port
             if port is not None
@@ -1614,7 +1700,7 @@ def main(
         load_demo_photo=(cfg["mode"] != "public"),
     )
 
-    if cfg["mode"] in ("public", "classroom"):
+    if cfg["mode"] in ("public", "classroom", "cloud"):
         single_app = create_app(ctx=shared_ctx, surface=cfg["mode"])
         single_app.listen(cfg["bind_port"], address=cfg["bind_host"])
         print("=" * 72, flush=True)
@@ -1623,6 +1709,8 @@ def main(
         print(f"   * Health Check Endpoint    : /healthz", flush=True)
         if cfg["mode"] == "public":
             print("   * Attendance / Roster APIs : BLOCKED (403 - Hotspot classroom only)", flush=True)
+        elif cfg["mode"] == "cloud":
+            print("   * Attendance Mode          : Cloud Hotspot-IP Pinning (pins Lecturer's Hotspot NAT IP)", flush=True)
         print("=" * 72, flush=True)
         tornado.ioloop.IOLoop.current().start()
         return

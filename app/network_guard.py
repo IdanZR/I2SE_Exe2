@@ -30,15 +30,44 @@ class NetworkGuard:
             ipaddress.IPv4Network(cidr, strict=False) for cidr in cidrs
         ]
 
-    def is_classroom_network(self, client_ip: str) -> bool:
-        """Return True if client_ip belongs to the lecturer's Hotspot or classroom LAN subnet."""
-        if not client_ip:
+    @staticmethod
+    def normalize_ip(raw_ip: str) -> str:
+        """Normalize a raw IP string (strip proxy list/whitespace and IPv4-mapped IPv6 prefix)."""
+        if not raw_ip:
+            return ""
+        cleaned = raw_ip.split(",")[0].strip()
+        if cleaned.startswith("::ffff:"):
+            cleaned = cleaned.replace("::ffff:", "", 1)
+        return cleaned
+
+    def is_classroom_network(
+        self,
+        client_ip: str,
+        pinned_classroom_ip: str = "",
+        allow_local_subnets: bool = True,
+    ) -> bool:
+        """
+        Return True if client_ip belongs to the lecturer's classroom Hotspot:
+        - When pinned_classroom_ip is set (Cloud Hotspot-IP pinning), an exact match with the
+          lecturer's outgoing Hotspot NAT IP is accepted.
+        - When allow_local_subnets=False (Cloud mode), ONLY the pinned classroom IP is accepted
+          (prevents home/cellular users or loopback probes from bypassing the Hotspot check).
+        - When allow_local_subnets=True (Local LAN/Hotspot mode), standard private Hotspot
+          subnets (192.168.137.0/24, 172.20.10.0/24, LAN, localhost) are accepted.
+        """
+        cleaned = self.normalize_ip(client_ip)
+        if not cleaned:
             return False
-        cleaned = client_ip.split(",")[0].strip()
+
+        pinned = self.normalize_ip(pinned_classroom_ip)
+        if pinned and cleaned == pinned:
+            return True
+
+        if not allow_local_subnets:
+            return False
+
         if cleaned in ("::1", "localhost"):
             return True
-        if cleaned.startswith("::ffff:"):
-            cleaned = cleaned.replace("::ffff:", "")
         try:
             addr = ipaddress.IPv4Address(cleaned)
         except ValueError:
@@ -49,6 +78,8 @@ class NetworkGuard:
         self,
         client_ip: str,
         network_mode: str = "auto",
+        pinned_classroom_ip: str = "",
+        allow_local_subnets: bool = True,
     ) -> bool:
         """
         Verify whether the student request is allowed to mark attendance.
@@ -58,9 +89,13 @@ class NetworkGuard:
         client_ip : str
             Client IP address from the HTTP request.
         network_mode : str
-            - "auto": Inspect real client_ip against classroom Hotspot subnets.
+            - "auto": Inspect real client_ip against classroom Hotspot subnets or pinned Cloud Hotspot IP.
             - "hotspot": Simulated classroom Hotspot connection (192.168.137.x) for live demo.
             - "remote": Simulated student at home / campus cafeteria on external network (blocked).
+        pinned_classroom_ip : str
+            Lecturer's outgoing Hotspot NAT IP pinned when attendance is opened in Cloud mode.
+        allow_local_subnets : bool
+            True for local LAN server; False for Cloud mode (enforces exact pinned IP match).
         """
         mode = (network_mode or "auto").strip().lower()
         if mode == "remote":
@@ -72,7 +107,11 @@ class NetworkGuard:
         if mode == "hotspot":
             return True
 
-        if not self.is_classroom_network(client_ip):
+        if not self.is_classroom_network(
+            client_ip,
+            pinned_classroom_ip=pinned_classroom_ip,
+            allow_local_subnets=allow_local_subnets,
+        ):
             raise NetworkAccessError(
                 f"גישה נחסמה מכתובת חיצונית ({client_ip}): יש להתחבר ל-Hotspot הכיתתי של המרצה כדי לסמן נוכחות."
             )

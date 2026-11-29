@@ -52,6 +52,15 @@ class AttendanceService:
         self.annotated_photo_b64: str = ""
         self.photo_version: int = 0
         self.unverified_ip_attempts: int = 0
+        # Cloud Hotspot-IP Pinning: stores the lecturer's outgoing Hotspot NAT IP when opened from cloud URL
+        self.authorized_classroom_ip: str = ""
+
+    def pin_classroom_ip(self, client_ip: str) -> str:
+        """Record the lecturer's current outgoing Hotspot NAT IP for Cloud-mode student verification."""
+        normalized = self.network_guard.normalize_ip(client_ip)
+        if normalized:
+            self.authorized_classroom_ip = normalized
+        return self.authorized_classroom_ip
 
     def start_session(self, course_name: Optional[str] = None, base_url: str = "") -> Dict[str, Any]:
         """Start/open a fresh attendance session and rotate QR session_id + session_token."""
@@ -157,6 +166,7 @@ class AttendanceService:
         student_id: str = "",
         session_id: str = "",
         session_token: str = "",
+        allow_local_subnets: bool = True,
     ) -> AttendanceCheckIn:
         """
         Process a student's attendance check-in.
@@ -192,7 +202,10 @@ class AttendanceService:
 
         try:
             self.network_guard.verify_attendance_access(
-                client_ip=client_ip, network_mode=network_mode
+                client_ip=client_ip,
+                network_mode=network_mode,
+                pinned_classroom_ip=self.authorized_classroom_ip,
+                allow_local_subnets=allow_local_subnets,
             )
         except NetworkAccessError:
             self.unverified_ip_attempts += 1
@@ -512,6 +525,7 @@ class AttendanceService:
             "hotspot_ip": ips["hotspot_ip"],
             "lan_ip": ips["lan_ip"],
             "preferred_qr_ip": pref_ip,
+            "authorized_classroom_ip": self.authorized_classroom_ip,
             "qr_url": qr_target_url,
             "qr_svg": self.generate_qr_like_svg(qr_target_url),
             "roster": [s.to_dict() for s in self.roster_service.get_roster()],

@@ -152,6 +152,14 @@ class SQLiteStore:
                 conn.execute(
                     "ALTER TABLE homework_reviews ADD COLUMN analysis_engine TEXT NOT NULL DEFAULT 'GitHub REST API + Static AST Code Analyzer'"
                 )
+            meta_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(app_meta)").fetchall()
+            }
+            if "authorized_classroom_ip" not in meta_cols:
+                conn.execute(
+                    "ALTER TABLE app_meta ADD COLUMN authorized_classroom_ip TEXT NOT NULL DEFAULT ''"
+                )
 
     def has_persisted_state(self) -> bool:
         with self._lock, self._connect() as conn:
@@ -174,8 +182,8 @@ class SQLiteStore:
                 INSERT OR REPLACE INTO app_meta (
                     id, course_name, session_id, session_token, is_open, created_at,
                     photo_headcount, photo_version, unverified_ip_attempts,
-                    detected_boxes_json, photo_blob
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    detected_boxes_json, photo_blob, authorized_classroom_ip
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     roster.course_name,
@@ -188,6 +196,7 @@ class SQLiteStore:
                     att.unverified_ip_attempts,
                     boxes_json,
                     photo_blob,
+                    getattr(att, "authorized_classroom_ip", "") or "",
                 ),
             )
 
@@ -358,6 +367,11 @@ class SQLiteStore:
             att.photo_headcount = meta["photo_headcount"]
             att.photo_version = int(meta["photo_version"])
             att.unverified_ip_attempts = int(meta["unverified_ip_attempts"])
+            att.authorized_classroom_ip = (
+                meta["authorized_classroom_ip"]
+                if "authorized_classroom_ip" in meta.keys() and meta["authorized_classroom_ip"]
+                else ""
+            )
             att.detected_boxes = [
                 BoundingBox(**b) for b in json.loads(meta["detected_boxes_json"] or "[]")
             ]

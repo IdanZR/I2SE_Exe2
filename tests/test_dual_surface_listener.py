@@ -10,7 +10,7 @@ import tornado.httpserver
 import tornado.netutil
 import tornado.testing
 
-from app.main import ApplicationContext, create_dual_apps, resolve_server_config
+from app.main import ApplicationContext, create_app, create_dual_apps, resolve_server_config
 
 
 class TestDualSurfaceListeners(tornado.testing.AsyncTestCase):
@@ -298,3 +298,141 @@ class TestDualSurfaceListeners(tornado.testing.AsyncTestCase):
                 self.assertGreater(len(ctx.llm_service.list_summaries()), 0)
             finally:
                 ctx.executor.shutdown(wait=False)
+
+    @tornado.testing.gen_test
+    async def test_cloud_hotspot_ip_pinning_allows_hotspot_student_and_blocks_home_student(self) -> None:
+        """
+        1-URL Hosted Cloud Mode (SMARTCLASS_SURFACE=cloud on Render):
+        - Lecturer turns on Hotspot and opens Attendance from the public HTTPS URL (NAT IP 84.108.50.10).
+        - Server pins 84.108.50.10 and generates an HTTPS QR link for the public domain.
+        - Student A on the Lecturer's Hotspot (same NAT IP 84.108.50.10) sees the photo & checks in (200).
+        - Student B at home / own cellular (79.177.22.9) is blocked from photo (403) & check-in (403)
+          even with the valid QR token, while Polls & Discussion still work (200)!
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            cloud_ctx = ApplicationContext(
+                initial_open=False,
+                allow_test_ip_headers=False,  # Must use real CF-Connecting-IP / proxy headers, NOT test header!
+                db_path=Path(tmp) / "cloud_hotspot.db",
+                demo_mode=True,
+            )
+            cloud_app = create_app(ctx=cloud_ctx, surface="cloud")
+            sockets = tornado.netutil.bind_sockets(0, address="127.0.0.1")
+            port = sockets[0].getsockname()[1]
+            server = tornado.httpserver.HTTPServer(cloud_app)
+            server.add_sockets(sockets)
+
+            def url(path: str) -> str:
+                return f"http://127.0.0.1:{port}{path}"
+
+            try:
+                lec_tok = await self._login(url, "בועז", "בן-משה", "boaz@ariel.ac.il", is_lecturer=True, passcode="1234")
+                hotspot_stu_tok = await self._login(url, "עידן", "כהן", "idan.cohen@ariel.ac.il")
+                home_stu_tok = await self._login(url, "נועה", "לוי", "noa.levi@ariel.ac.il")
+
+                # 1. Lecturer opens attendance from Hotspot NAT IP 84.108.50.10 behind Render HTTPS proxy
+                open_resp = await self.http_client.fetch(
+                    url("/api/attendance/toggle"),
+                    method="POST",
+                    body=json.dumps({"is_open": True}),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {lec_tok}",
+                        "CF-Connecting-IP": "84.108.50.10",
+                        "X-Forwarded-Proto": "https",
+                        "Host": "ariel-smartclass.onrender.com",
+                    },
+                )
+                self.assertEqual(open_resp.code, 200)
+                self.assertEqual(cloud_ctx.attendance_service.authorized_classroom_ip, "84.108.50.10")
+
+                # Lecturer state QR URL points to https://ariel-smartclass.onrender.com (NOT 192.168.137.1:8000!)
+                lec_state_resp = await self.http_client.fetch(
+                    url("/api/state"),
+                    headers={
+                        "Authorization": f"Bearer {lec_tok}",
+                        "CF-Connecting-IP": "84.108.50.10",
+                        "X-Forwarded-Proto": "https",
+                        "Host": "ariel-smartclass.onrender.com",
+                    },
+                )
+                lec_state = json.loads(lec_state_resp.body.decode("utf-8"))
+                self.assertTrue(lec_state["attendance"]["qr_url"].startswith("https://ariel-smartclass.onrender.com/?session="))
+
+                sid = cloud_ctx.attendance_service.session_id
+                stok = cloud_ctx.attendance_service.session_token
+
+                # 2. Student A on Lecturer's Hotspot (same NAT IP 84.108.50.10) -> sees photo & checks in!
+                stu_a_state = json.loads((await self.http_client.fetch(
+                    url("/api/state"),
+                    headers={"Authorization": f"Bearer {hotspot_stu_tok}", "CF-Connecting-IP": "84.108.50.10"},
+                )).body.decode("utf-8"))
+                self.assertTrue(stu_a_state["is_classroom_network"])
+                self.assertTrue(stu_a_state["attendance"]["photo_url"])
+
+                stu_a_photo = await self.http_client.fetch(
+                    url("/api/attendance/photo_image"),
+                    headers={"Authorization": f"Bearer {hotspot_stu_tok}", "CF-Connecting-IP": "84.108.50.10"},
+                    raise_error=False,
+                )
+                self.assertEqual(stu_a_photo.code, 200)
+
+                stu_a_chk = await self.http_client.fetch(
+                    url("/api/attendance/checkin"),
+                    method="POST",
+                    body=json.dumps({"claimed_box_id": 7, "session_id": sid, "session_token": stok}),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {hotspot_stu_tok}",
+                        "CF-Connecting-IP": "84.108.50.10",
+                    },
+                    raise_error=False,
+                )
+                self.assertEqual(stu_a_chk.code, 200)
+
+                # 3. Student B at home / cellular (different IP 79.177.22.9) -> Attendance blocked (403), Polls work (200)!
+                stu_b_state = json.loads((await self.http_client.fetch(
+                    url("/api/state"),
+                    headers={"Authorization": f"Bearer {home_stu_tok}", "CF-Connecting-IP": "79.177.22.9"},
+                )).body.decode("utf-8"))
+                self.assertFalse(stu_b_state["is_classroom_network"])
+                self.assertTrue(stu_b_state["attendance"]["attendance_blocked_public"])
+                self.assertEqual(stu_b_state["attendance"]["photo_url"], "")
+                self.assertEqual(stu_b_state["attendance"]["detected_boxes"], [])
+
+                stu_b_photo = await self.http_client.fetch(
+                    url("/api/attendance/photo_image"),
+                    headers={"Authorization": f"Bearer {home_stu_tok}", "CF-Connecting-IP": "79.177.22.9"},
+                    raise_error=False,
+                )
+                self.assertEqual(stu_b_photo.code, 403)
+
+                stu_b_chk = await self.http_client.fetch(
+                    url("/api/attendance/checkin"),
+                    method="POST",
+                    body=json.dumps({"claimed_box_id": 8, "session_id": sid, "session_token": stok}),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {home_stu_tok}",
+                        "CF-Connecting-IP": "79.177.22.9",
+                    },
+                    raise_error=False,
+                )
+                self.assertEqual(stu_b_chk.code, 403)
+
+                # Home student can still post a Q&A comment cleanly (200)
+                stu_b_comment = await self.http_client.fetch(
+                    url("/api/comments"),
+                    method="POST",
+                    body=json.dumps({"text": "שאלה מהבית בענן", "category": "general"}),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {home_stu_tok}",
+                        "CF-Connecting-IP": "79.177.22.9",
+                    },
+                    raise_error=False,
+                )
+                self.assertEqual(stu_b_comment.code, 200)
+            finally:
+                server.stop()
+                cloud_ctx.executor.shutdown(wait=False)
