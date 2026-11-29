@@ -1,30 +1,34 @@
 :root {
     --font-sans: "Heebo", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    --bg: #f8fafc;
+    --bg: #F6F8FB;
     --surface: #ffffff;
-    --surface-subtle: #f1f5f9;
-    --ink: #0f172a;
+    --surface-subtle: #EEF2F7;
+    --ink: #0F172A;
     --ink-secondary: #334155;
-    --muted: #64748b;
-    --border: #e2e8f0;
-    --border-strong: #cbd5e1;
-    --brand-dark: #0b192c;
-    --brand-accent: #1d4ed8;
-    --brand-accent-hover: #1e40af;
-    --green-bg: #ecfdf5;
+    --muted: #475569;
+    --border: #DCE3EE;
+    --border-strong: #C5D0E0;
+    --brand-dark: #11233C;
+    --brand-accent: #1E4FAB;
+    --brand-accent-hover: #163B82;
+    --green-bg: #ECFDF5;
     --green-ink: #047857;
-    --green-border: #a7f3d0;
-    --amber-bg: #fffbeb;
-    --amber-ink: #b45309;
-    --amber-border: #fde68a;
-    --red-bg: #fef2f2;
-    --red-ink: #b91c1c;
-    --red-border: #fecaca;
+    --green-border: #A7F3D0;
+    --amber-bg: #FFFBEB;
+    --amber-ink: #92400E;
+    --amber-border: #FDE68A;
+    --red-bg: #FEF2F2;
+    --red-ink: #B91C1C;
+    --red-border: #FECACA;
+    --space-1: 8px;
+    --space-2: 16px;
+    --space-3: 24px;
+    --space-4: 32px;
     --radius-sm: 6px;
     --radius-md: 8px;
-    --radius-lg: 10px;
-    --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-    --shadow-md: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+    --radius-lg: 12px;
+    --shadow-xs: 0 1px 2px rgba(17, 35, 60, 0.05);
+    --shadow-md: 0 10px 26px -6px rgba(17, 35, 60, 0.10), 0 2px 6px -1px rgba(17, 35, 60, 0.05);
 }
 
 *, *::before, *::after {
@@ -39,34 +43,46 @@ body {
     color: var(--ink);
     direction: rtl;
     text-align: right;
-    font-size: 13.5px;
+    font-size: 16px;
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     font-variant-numeric: tabular-nums;
 }
 
-.hidden { display: none !important; }
+.hidden,
+.role-hidden { display: none !important; }
 .dir-ltr { direction: ltr; text-align: left; }
+.mt-8 { margin-top: 8px; }
+.mt-12 { margin-top: 12px; }
+.mb-12 { margin-bottom: 12px; }
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+    outline: 2.5px solid var(--brand-accent);
+    outline-offset: 2px;
+}
 
 .ico {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
     flex-shrink: 0;
 }
 
 /* =========================================================================
-   1. EXECUTIVE LOGIN PAGE
+   1. EXECUTIVE LOGIN PAGE (FIXED MOBILE CASCADE — LOGIN ABOVE THE FOLD)
    ========================================================================= */
 
 .login-page {
     min-height: 100vh;
-    background: #eef2f6;
-    background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
-    background-size: 24px 24px;
+    background: var(--bg);
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: var(--space-3);
 }
 
 .login-container {
@@ -74,26 +90,50 @@ body {
     max-width: 920px;
     background: var(--surface);
     border: 1px solid var(--border-strong);
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     overflow: hidden;
     display: grid;
     grid-template-columns: 1.05fr 0.95fr;
     box-shadow: var(--shadow-md);
 }
 
-@media (max-width: 820px) {
-    .login-container { grid-template-columns: 1fr; max-width: 440px; }
-    .login-brand-side { display: none; }
+.login-mobile-brand {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    background: var(--brand-dark);
+    color: #ffffff;
+    padding: 10px 16px;
+    font-size: 14px;
+    font-weight: 600;
 }
 
 .login-brand-side {
     background: var(--brand-dark);
     color: #f8fafc;
-    padding: 36px 34px;
+    padding: var(--space-4);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 28px;
+    gap: var(--space-3);
+}
+
+/* Placed AFTER .login-brand-side so display: none reliably overrides display: flex on mobile! */
+@media (max-width: 820px) {
+    .login-page {
+        align-items: flex-start;
+        padding: 12px;
+    }
+    .login-container {
+        grid-template-columns: 1fr;
+        max-width: 440px;
+    }
+    .login-mobile-brand {
+        display: flex;
+    }
+    .login-brand-side {
+        display: none;
+    }
 }
 
 .brand-lockup {
@@ -2421,4 +2461,625 @@ body {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     animation: fadeSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+
+/* =========================================================================
+   DESIGN SYSTEM REFINEMENT PASS (MOBILE-FIRST, <=100px HEADER, WCAG 2.2)
+   ========================================================================= */
+
+.btn-touch {
+    min-height: 44px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    font-size: 15px;
+}
+
+.form-head h1 {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.25;
+}
+
+.quick-access-details {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.quick-access-details summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.quick-access-details summary::before {
+    content: "▸";
+    font-size: 12px;
+    transition: transform 0.15s ease;
+}
+
+.quick-access-details[open] summary::before {
+    transform: rotate(90deg);
+}
+
+.quick-access-details .quick-links {
+    margin-top: 10px;
+}
+
+/* Unified Page Headings (28-32px desktop, 22-24px mobile) */
+.forum-page-title {
+    font-size: 28px !important;
+    line-height: 1.25;
+    font-weight: 700;
+}
+
+/* Compact Sticky Header (Desktop 1-row, Mobile 2-row <= 96px total) */
+.header-wrap {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 0 16px;
+    min-height: 56px;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+}
+
+.header-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+}
+
+.header-brand {
+    min-width: 0;
+}
+
+.header-context {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ctx-course {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 240px;
+}
+
+.primary-nav {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    order: 2;
+}
+
+.header-top-row {
+    flex: 1;
+}
+
+.account-menu {
+    position: relative;
+    flex-shrink: 0;
+}
+
+.account-trigger {
+    list-style: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    min-height: 36px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    font-size: 13.5px;
+    font-weight: 600;
+}
+
+.account-trigger::-webkit-details-marker { display: none; }
+
+.account-dropdown {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 6px);
+    min-width: 220px;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    padding: 12px;
+    z-index: 60;
+}
+
+.account-dd-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13.5px;
+}
+
+.account-dd-meta span {
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+.account-dd-logout {
+    width: 100%;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: var(--red-bg);
+    color: var(--red-ink);
+    border: 1px solid var(--red-border);
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* Contextual Network Badge inside Attendance screen */
+.attendance-net-strip {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 12px;
+}
+
+.net-indicator-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink-secondary);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 99px;
+}
+
+/* Student Step 2: Photo-First Compact Controls & Sticky Bottom Footer */
+.seat-step-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.seat-step-head h2 {
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.photo-controls-single {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.compact-select {
+    min-height: 36px;
+    font-size: 13.5px;
+    flex: 1 1 130px;
+}
+
+.wizard-sticky-footer {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    padding: 12px 0 4px;
+    margin-top: 12px;
+    border-top: 1px solid var(--border);
+    z-index: 20;
+}
+
+/* Lecturer Advanced Collapsible & Projector QR Modal */
+.qr-scan-hint {
+    font-size: 13.5px;
+    color: var(--ink-secondary);
+    margin-top: 4px;
+}
+
+.advanced-panel {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    text-align: right;
+}
+
+.advanced-panel summary {
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 6px 0;
+}
+
+.advanced-body {
+    padding-top: 10px;
+}
+
+.adv-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 6px;
+}
+
+.projector-dialog {
+    width: min(920px, 94vw);
+    max-height: 92vh;
+    overflow-y: auto;
+    background: var(--surface);
+    border-radius: 16px;
+    padding: 24px 28px;
+    box-shadow: 0 24px 60px rgba(17, 35, 60, 0.35);
+    border: 1px solid var(--border);
+}
+
+.projector-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 18px;
+}
+
+.projector-head h2 {
+    font-size: 26px;
+    margin-top: 6px;
+    color: var(--brand-dark);
+}
+
+.projector-body {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 28px;
+    align-items: center;
+}
+
+.projector-qr-frame {
+    padding: 14px;
+    background: #ffffff;
+    border: 2px solid var(--brand-dark);
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.projector-qr-frame svg {
+    width: min(290px, 44vh) !important;
+    height: min(290px, 44vh) !important;
+}
+
+.seat-fallback-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.seat-fallback-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.projector-side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.projector-instruction {
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.4;
+}
+
+.projector-stat-box,
+.projector-code-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.projector-stat-label {
+    font-size: 13.5px;
+    color: var(--muted);
+}
+
+.projector-stat-val {
+    font-size: 32px;
+    color: var(--brand-dark);
+}
+
+.projector-code-val {
+    font-size: 26px;
+    letter-spacing: 3px;
+    color: var(--brand-accent);
+}
+
+/* Discussion Compact Action Menu (<details>) */
+.card-actions-menu {
+    position: relative;
+    display: inline-block;
+}
+
+.card-actions-menu summary {
+    list-style: none;
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+}
+
+.card-actions-menu summary::-webkit-details-marker { display: none; }
+
+.card-actions-popover {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    min-width: 175px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    z-index: 30;
+}
+
+.card-actions-popover .action-link {
+    width: 100%;
+    text-align: right;
+    padding: 8px 10px;
+    border-radius: 5px;
+    font-size: 14px;
+}
+
+.card-actions-popover .action-link:hover {
+    background: var(--surface-subtle);
+}
+
+/* Accessible Native <button> Poll Choices */
+button.poll-choice-card {
+    width: 100%;
+    text-align: right;
+    font-family: inherit;
+    min-height: 48px;
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+/* Collapsible Summary Full Details */
+.summary-expand-btn {
+    margin-top: 8px;
+}
+
+/* Homework Desktop Table vs. Mobile Card List */
+.hw-desktop-table {
+    padding: 0;
+    overflow: hidden;
+}
+
+.hw-table-shell {
+    border: none;
+    max-height: 480px;
+}
+
+.hw-mobile-list {
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.hw-mobile-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: var(--shadow-xs);
+}
+
+.hw-mobile-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.hw-mobile-repo {
+    font-weight: 700;
+    color: var(--brand-accent);
+    text-decoration: none;
+    font-size: 15px;
+    word-break: break-word;
+}
+
+.hw-mobile-student {
+    font-size: 13.5px;
+    color: var(--muted);
+}
+
+.hw-mobile-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+}
+
+/* =========================================================================
+   MOBILE RESPONSIVE LAYOUT (<= 768px — TARGET STICKY HEADER <= 96px!)
+   ========================================================================= */
+@media (max-width: 820px) {
+    body {
+        font-size: 15.5px;
+    }
+
+    .login-form-side {
+        padding: 18px 18px 20px;
+    }
+
+    .form-head h1 {
+        font-size: 21px;
+    }
+
+    .form-head p {
+        font-size: 13.5px;
+        margin: 2px 0 12px;
+    }
+
+    .field {
+        margin-bottom: 10px;
+    }
+
+    .segmented-control {
+        margin-bottom: 12px;
+    }
+
+    .header-wrap {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 6px 12px 0;
+        gap: 2px;
+        min-height: 0;
+    }
+
+    .header-top-row {
+        min-height: 40px;
+    }
+
+    .ctx-uni,
+    .ctx-slash {
+        display: none;
+    }
+
+    .ctx-course {
+        font-size: 14px;
+        max-width: 170px;
+    }
+
+    .account-trigger {
+        padding: 4px 8px;
+        min-height: 34px;
+        font-size: 12.5px;
+    }
+
+    .account-trigger .user-name {
+        max-width: 90px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .primary-nav {
+        width: 100%;
+        justify-content: space-between;
+        gap: 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.10);
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .primary-nav::-webkit-scrollbar { display: none; }
+
+    .nav-item {
+        flex: 1 0 auto;
+        justify-content: center;
+        padding: 10px 6px;
+        min-height: 44px;
+        font-size: 13.5px;
+        white-space: nowrap;
+    }
+
+    .workspace {
+        padding: 12px 12px 24px !important;
+    }
+
+    .forum-page-title {
+        font-size: 22px !important;
+    }
+
+    .wizard-card {
+        padding: 14px !important;
+    }
+
+    .stepper {
+        margin-bottom: 12px !important;
+    }
+
+    .step-node {
+        padding: 6px 8px !important;
+        font-size: 13.5px !important;
+        min-height: 40px;
+    }
+
+    .photo-viewport-scroll {
+        max-height: 52vh;
+    }
+
+    .pin-tooltip {
+        display: none !important;
+    }
+
+    .hw-desktop-table {
+        display: none;
+    }
+
+    .hw-mobile-list {
+        display: flex;
+    }
+
+    .projector-body {
+        grid-template-columns: 1fr;
+        text-align: center;
+    }
+
+    .projector-qr-frame svg {
+        width: 240px !important;
+        height: 240px !important;
+    }
 }

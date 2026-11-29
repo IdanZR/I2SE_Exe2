@@ -21,6 +21,7 @@ let selectedComposerCategory = "שאלה על החומר";
 let openReplyCommentId = null;
 let editingCommentId = null;
 let editingSummaryId = null;
+let expandedSummaryIds = new Set();
 let summarySearchQuery = "";
 let homeworkSearchQuery = "";
 let qrHostOverride = "";
@@ -161,6 +162,10 @@ function enterPortal() {
     document.getElementById("userFullNameLabel").textContent = currentUser.full_name;
     document.getElementById("userRolePill").textContent =
         currentUser.role === "lecturer" ? "מרצה" : "סטודנט";
+    const accName = document.getElementById("accountMenuName");
+    const accEmail = document.getElementById("accountMenuEmail");
+    if (accName) accName.textContent = currentUser.full_name;
+    if (accEmail) accEmail.textContent = currentUser.email;
 
     document.getElementById("closedStudentName").textContent =
         `${currentUser.full_name} (${currentUser.email})`;
@@ -169,6 +174,12 @@ function enterPortal() {
     document.getElementById("step3StudentName").textContent =
         `${currentUser.full_name} (${currentUser.email})`;
     document.getElementById("hwStudentName").value = currentUser.full_name;
+
+    // Ensure collapsible creation drawers always start closed on entry
+    ["qaComposerCard", "pollBuilderCard", "summaryGeneratorCard", "hwSubmitCard"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add("hidden");
+    });
 
     currentWizardStep = 1;
     goToStudentStep(1);
@@ -183,6 +194,14 @@ async function handleLogout() {
     try {
         await fetch("/api/auth/logout", { method: "POST", headers: authHeaders() });
     } catch (e) {}
+    const accDet = document.getElementById("accountMenuDetails");
+    if (accDet) accDet.removeAttribute("open");
+    const quickDet = document.querySelector(".quick-access-details");
+    if (quickDet) quickDet.removeAttribute("open");
+    const passEl = document.getElementById("loginPasscode");
+    if (passEl) passEl.value = "";
+    const errEl = document.getElementById("loginErrorBox");
+    if (errEl) errEl.classList.add("hidden");
     currentUser = null;
     sessionToken = "";
     sessionStorage.removeItem("smartclass_token");
@@ -192,12 +211,13 @@ async function handleLogout() {
 }
 
 function applyRoleVisibility() {
+    // Use .role-hidden (never .hidden) so collapsible drawers stay closed until explicitly opened!
     const isLecturer = currentUser && currentUser.role === "lecturer";
     document.querySelectorAll(".lecturer-only").forEach((el) => {
-        el.classList.toggle("hidden", !isLecturer);
+        el.classList.toggle("role-hidden", !isLecturer);
     });
     document.querySelectorAll(".student-only").forEach((el) => {
-        el.classList.toggle("hidden", isLecturer);
+        el.classList.toggle("role-hidden", isLecturer);
     });
 }
 
@@ -212,6 +232,12 @@ function switchTab(tabId) {
 
 function toggleLecturerGuideModal(show) {
     document.getElementById("lecturerGuideModal").classList.toggle("hidden", !show);
+}
+
+function toggleProjectorModal(show) {
+    const modal = document.getElementById("projectorQrModal");
+    if (!modal) return;
+    modal.classList.toggle("hidden", !show);
 }
 
 function switchLecturerSubView(view) {
@@ -229,6 +255,7 @@ function switchLecturerSubView(view) {
 async function refreshState() {
     if (!currentUser) return;
     if (editingCommentId || editingSummaryId || openReplyCommentId) return;
+    if (document.querySelector(".card-actions-menu[open]")) return;
 
     try {
         const q = new URLSearchParams();
@@ -518,6 +545,21 @@ function renderAttendance(att) {
     const qrAnchor = document.getElementById("qrLinkAnchor");
     if (qrAnchor) qrAnchor.href = att.qr_url;
 
+    // Sync Projector Full-Screen QR Modal live
+    const projQr = document.getElementById("projectorQrSvg");
+    if (projQr) projQr.innerHTML = att.qr_svg;
+    const projTitle = document.getElementById("projectorCourseTitle");
+    if (projTitle) projTitle.textContent = att.course_name;
+    const projCount = document.getElementById("projectorCountValue");
+    if (projCount) projCount.textContent = `${att.validation.reported_count} / ${att.photo_headcount !== null ? att.photo_headcount : 0}`;
+    const projTok = document.getElementById("projectorTokenValue");
+    if (projTok) projTok.textContent = att.session_token || "-";
+    const projStatus = document.getElementById("projectorStatusTag");
+    if (projStatus) {
+        projStatus.className = isOpen ? "tag tag-green" : "tag tag-amber";
+        projStatus.textContent = isOpen ? "פתוח לדיווח נוכחות" : "סגור לדיווח";
+    }
+
     if (photoUrl) {
         if (lecImg.getAttribute("data-src") !== photoUrl) {
             lecImg.setAttribute("data-src", photoUrl);
@@ -577,7 +619,7 @@ function renderAttendance(att) {
 }
 
 function renderRowFilterAndSeatDropdown(boxes) {
-    const bar = document.getElementById("rowFilterBar");
+    const rowSel = document.getElementById("mobileRowSelect");
     const sel = document.getElementById("mobileSeatSelect");
     const rowLabels = [];
     boxes.forEach((b) => {
@@ -585,25 +627,21 @@ function renderRowFilterAndSeatDropdown(boxes) {
         if (!rowLabels.includes(rl)) rowLabels.push(rl);
     });
 
-    if (bar) {
-        if (!rowLabels.length) {
-            bar.innerHTML = "";
-        } else {
-            let html = `<button type="button" class="row-filter-chip ${studentRowFilter === "all" ? "active" : ""}" onclick="setStudentRowFilter('all')">כל השורות (${boxes.length})</button>`;
-            rowLabels.forEach((rl) => {
-                const cnt = boxes.filter((b) => (b.row_label || "כיתה") === rl).length;
-                const safeRl = rl.replace(/'/g, "\\'");
-                html += `<button type="button" class="row-filter-chip ${studentRowFilter === rl ? "active" : ""}" onclick="setStudentRowFilter('${safeRl}')">${rl} (${cnt})</button>`;
-            });
-            bar.innerHTML = html;
-        }
+    if (rowSel) {
+        let rOpts = `<option value="all" ${studentRowFilter === "all" ? "selected" : ""}>כל השורות (${boxes.length})</option>`;
+        rowLabels.forEach((rl) => {
+            const cnt = boxes.filter((b) => (b.row_label || "כיתה") === rl).length;
+            const selectedAttr = studentRowFilter === rl ? "selected" : "";
+            rOpts += `<option value="${rl}" ${selectedAttr}>${rl} (${cnt})</option>`;
+        });
+        rowSel.innerHTML = rOpts;
     }
 
     if (sel) {
         const filtered = studentRowFilter === "all"
             ? boxes
             : boxes.filter((b) => (b.row_label || "כיתה") === studentRowFilter);
-        let opts = `<option value="">-- בחר מושב --</option>`;
+        let opts = `<option value="">בחר מושב מרשימה</option>`;
         filtered.forEach((b) => {
             const selectedAttr = Number(selectedPinId) === Number(b.box_id) ? "selected" : "";
             opts += `<option value="${b.box_id}" ${selectedAttr}>מושב #${b.box_id} (${b.row_label || "כיתה"})</option>`;
@@ -690,10 +728,13 @@ function updateSelectedBoxUI(qrMismatch = false) {
 
     const step2Next = document.getElementById("step2NextBtn");
     const submitBtn = document.getElementById("submitCheckInBtn");
+    const cropStrip = document.getElementById("cropPreviewStrip");
     const hasExplicitSelection = Boolean(box);
 
     if (step2Next) step2Next.disabled = !hasExplicitSelection || qrMismatch;
     if (submitBtn) submitBtn.disabled = !hasExplicitSelection || qrMismatch;
+    // Show zoom portrait preview ONLY after a seat is explicitly chosen (keeps mobile photo above fold!)
+    if (cropStrip) cropStrip.classList.toggle("hidden", !hasExplicitSelection);
 
     if (!box) {
         document.getElementById("step2SelectedSeatLabel").textContent = "טרם נבחר מושב — לחץ על דמותך בתמונה";
@@ -1194,25 +1235,27 @@ function renderComments(comments) {
             const showReplyInput = isLecturer && openReplyCommentId === c.comment_id;
             const showEditInput = c.can_edit && editingCommentId === c.comment_id;
 
-            const actionLinks = [];
+            const primaryActionHtml = isLecturer
+                ? `<button type="button" class="action-link" onclick="toggleReplyBox('${c.comment_id}')">${c.lecturer_reply ? "עריכת תשובת מרצה" : "הוספת תשובת מרצה"}</button>`
+                : "";
+            const menuItems = [];
             if (isLecturer) {
-                actionLinks.push(`
-                    <button type="button" class="action-link" onclick="toggleReplyBox('${c.comment_id}')">
-                        ${c.lecturer_reply ? "עריכת תשובת מרצה" : "הוספת תשובת מרצה"}
-                    </button>
-                `);
                 if (c.lecturer_reply) {
-                    actionLinks.push(`<button type="button" class="action-link danger" onclick="clearLecturerReply('${c.comment_id}')">מחיקת תשובה</button>`);
+                    menuItems.push(`<button type="button" class="action-link danger" onclick="clearLecturerReply('${c.comment_id}')">מחיקת תשובה</button>`);
                 }
-                actionLinks.push(`<button type="button" class="action-link" onclick="pinComment('${c.comment_id}')">${c.pinned ? "ביטול הצמדה" : "הצמד"}</button>`);
-                actionLinks.push(`<button type="button" class="action-link" onclick="resolveComment('${c.comment_id}')">${c.resolved ? "סמן כפתוחה" : "סמן כנענתה"}</button>`);
+                menuItems.push(`<button type="button" class="action-link" onclick="pinComment('${c.comment_id}')">${c.pinned ? "ביטול הצמדה" : "הצמד לראש הדיון"}</button>`);
+                menuItems.push(`<button type="button" class="action-link" onclick="resolveComment('${c.comment_id}')">${c.resolved ? "סמן כפתוחה" : "סמן כנענתה"}</button>`);
             }
             if (c.can_edit) {
-                actionLinks.push(`<button type="button" class="action-link" onclick="toggleEditComment('${c.comment_id}')">עריכת שאלה</button>`);
+                menuItems.push(`<button type="button" class="action-link" onclick="toggleEditComment('${c.comment_id}')">עריכת שאלה</button>`);
             }
             if (c.can_delete) {
-                actionLinks.push(`<button type="button" class="action-link danger" onclick="deleteComment('${c.comment_id}')">מחיקה</button>`);
+                menuItems.push(`<button type="button" class="action-link danger" onclick="deleteComment('${c.comment_id}')">מחיקה</button>`);
             }
+            const overflowMenuHtml = menuItems.length
+                ? `<details class="card-actions-menu"><summary aria-label="פעולות נוספות">פעולות ⋯</summary><div class="card-actions-popover">${menuItems.join("")}</div></details>`
+                : "";
+            const hasActions = Boolean(primaryActionHtml || overflowMenuHtml);
 
             return `
             <article class="discussion-card ${c.pinned ? "is-pinned" : ""} ${c.resolved ? "is-resolved" : ""}">
@@ -1261,7 +1304,7 @@ function renderComments(comments) {
                             : ""
                     }
 
-                    ${actionLinks.length ? `<div class="discussion-actions">${actionLinks.join("")}</div>` : ""}
+                    ${hasActions ? `<div class="discussion-actions">${primaryActionHtml}${overflowMenuHtml}</div>` : ""}
 
                     ${
                         showReplyInput
@@ -1486,10 +1529,12 @@ function renderPolls(poll, allPolls = []) {
             const isMine = poll.my_choice === opt;
             const isLeading = maxVotes > 0 && count === maxVotes;
             const safeOpt = opt.replace(/'/g, "\\'");
-            const clickAttr = poll.is_active ? `onclick="voteInPoll('${poll.poll_id}', '${safeOpt}')"` : "";
+            const clickAttr = poll.is_active
+                ? `onclick="voteInPoll('${poll.poll_id}', '${safeOpt}')"`
+                : "disabled";
 
             return `
-            <div class="poll-choice-card ${isMine ? "is-chosen" : ""} ${isLeading ? "is-leading" : ""} ${!poll.is_active ? "is-locked" : ""}" ${clickAttr}>
+            <button type="button" class="poll-choice-card ${isMine ? "is-chosen" : ""} ${isLeading ? "is-leading" : ""} ${!poll.is_active ? "is-locked" : ""}" aria-pressed="${isMine}" ${clickAttr}>
                 <div class="poll-choice-fill" style="width:${pct}%;"></div>
                 <div class="poll-choice-content">
                     <div class="poll-choice-right">
@@ -1512,7 +1557,7 @@ function renderPolls(poll, allPolls = []) {
                 <div class="poll-choice-bar-slim">
                     <div class="poll-choice-bar-inner" style="width:${pct}%;"></div>
                 </div>
-            </div>
+            </button>
         `;
         })
         .join("");
@@ -1786,6 +1831,15 @@ function toggleEditSummary(summaryId) {
     if (currentAppState) renderSummaries(currentAppState.summaries);
 }
 
+function toggleExpandSummary(summaryId) {
+    if (expandedSummaryIds.has(summaryId)) {
+        expandedSummaryIds.delete(summaryId);
+    } else {
+        expandedSummaryIds.add(summaryId);
+    }
+    if (currentAppState) renderSummaries(currentAppState.summaries);
+}
+
 function exportSummaryMarkdown(summaryId) {
     if (!currentAppState) return;
     const s = (currentAppState.summaries || []).find((x) => x.summary_id === summaryId);
@@ -1837,6 +1891,11 @@ function renderSummaries(summaries) {
     container.innerHTML = filtered
         .map((s) => {
             const isEditing = isLecturer && editingSummaryId === s.summary_id;
+            const isExpanded = expandedSummaryIds.has(s.summary_id);
+            const shortOverview =
+                !isExpanded && s.overview && s.overview.length > 210
+                    ? `${s.overview.slice(0, 207).trim()}...`
+                    : s.overview;
             const lecturerBtns = isLecturer
                 ? `
                 <button type="button" class="btn btn-secondary btn-sm" onclick="toggleEditSummary('${s.summary_id}')">עריכה</button>
@@ -1852,7 +1911,7 @@ function renderSummaries(summaries) {
                         <div class="card-sub">${s.created_at} · ${s.engine_used}</div>
                     </div>
                     <div class="btn-group">
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="exportSummaryMarkdown('${s.summary_id}')">הורדת סיכום (.md)</button>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="exportSummaryMarkdown('${s.summary_id}')">הורדה (.md)</button>
                         ${lecturerBtns}
                     </div>
                 </div>
@@ -1873,23 +1932,31 @@ function renderSummaries(summaries) {
                                 <button type="button" class="btn btn-primary btn-sm" onclick="saveEditedSummary('${s.summary_id}')">שמירת שינויים</button>
                             </div>
                            </div>`
-                        : `<div class="summary-overview">${s.overview}</div>`
+                        : `<div class="summary-overview">${shortOverview}</div>`
                 }
 
-                <div class="summary-grid-3">
-                    <div class="summary-col">
-                        <div class="summary-col-title">מושגי מפתח</div>
-                        <ul>${s.key_concepts.map((c) => `<li>${c}</li>`).join("")}</ul>
-                    </div>
-                    <div class="summary-col">
-                        <div class="summary-col-title">שאלות שעלו בכיתה</div>
-                        <ul>${s.questions_raised.map((q) => `<li>${q}</li>`).join("")}</ul>
-                    </div>
-                    <div class="summary-col">
-                        <div class="summary-col-title">משימות להמשך</div>
-                        <ul>${s.action_items.map((a) => `<li>${a}</li>`).join("")}</ul>
-                    </div>
-                </div>
+                <button type="button" class="btn btn-secondary btn-sm summary-expand-btn" onclick="toggleExpandSummary('${s.summary_id}')">
+                    ${isExpanded ? "הסתרת הסיכום המלא" : "קריאת הסיכום המלא"}
+                </button>
+
+                ${
+                    isExpanded
+                        ? `<div class="summary-grid-3 mt-12">
+                            <div class="summary-col">
+                                <div class="summary-col-title">מושגי מפתח</div>
+                                <ul>${s.key_concepts.map((c) => `<li>${c}</li>`).join("")}</ul>
+                            </div>
+                            <div class="summary-col">
+                                <div class="summary-col-title">שאלות שעלו בכיתה</div>
+                                <ul>${s.questions_raised.map((q) => `<li>${q}</li>`).join("")}</ul>
+                            </div>
+                            <div class="summary-col">
+                                <div class="summary-col-title">משימות להמשך</div>
+                                <ul>${s.action_items.map((a) => `<li>${a}</li>`).join("")}</ul>
+                            </div>
+                           </div>`
+                        : ""
+                }
             </article>
         `;
         })
@@ -2002,6 +2069,17 @@ function renderScoreCell(val) {
     `;
 }
 
+function formatShortRepoName(repoUrl) {
+    try {
+        const u = new URL(repoUrl);
+        const parts = u.pathname.split("/").filter(Boolean);
+        if (parts.length >= 2) {
+            return `${parts[0]}/${parts[1].replace(/\.git$/i, "")}`;
+        }
+    } catch (e) {}
+    return repoUrl;
+}
+
 function renderHomework(comp) {
     if (!comp) return;
     const avgs = comp.class_averages || { overall: 0, oop: 0, docs: 0, tests: 0 };
@@ -2019,15 +2097,22 @@ function renderHomework(comp) {
     });
 
     const tbody = document.getElementById("homeworkTableBody");
+    const mobileList = document.getElementById("homeworkMobileCards");
     tbody.innerHTML = "";
+    if (mobileList) mobileList.innerHTML = "";
+
     if (!list.length) {
         tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">אין מאגרים תואמים לסינון.</td></tr>`;
+        if (mobileList) {
+            mobileList.innerHTML = `<div class="empty-forum-state">אין מאגרים תואמים לסינון.</div>`;
+        }
         return;
     }
 
     list.forEach((r, idx) => {
         const safeUrl = r.repo_url.replace(/'/g, "\\'");
         const safeName = r.student_name.replace(/'/g, "\\'");
+        const shortRepo = formatShortRepoName(r.repo_url);
         const tr = document.createElement("tr");
         const deleteBtn = r.can_delete
             ? `<button type="button" class="btn-table danger" onclick="deleteHomeworkReview('${safeUrl}')">מחיקה</button>`
@@ -2036,7 +2121,7 @@ function renderHomework(comp) {
         tr.innerHTML = `
             <td><strong>#${idx + 1}</strong></td>
             <td><strong>${r.student_name}</strong></td>
-            <td class="dir-ltr"><a href="${r.repo_url}" target="_blank" rel="noopener">${r.repo_url}</a></td>
+            <td class="dir-ltr"><a href="${r.repo_url}" target="_blank" rel="noopener" title="${r.repo_url}">${shortRepo}</a></td>
             <td>${renderScoreCell(r.oop_score)}</td>
             <td>${renderScoreCell(r.docs_score)}</td>
             <td>${renderScoreCell(r.tests_score)}</td>
@@ -2050,6 +2135,28 @@ function renderHomework(comp) {
             </td>
         `;
         tbody.appendChild(tr);
+
+        if (mobileList) {
+            const card = document.createElement("article");
+            card.className = "hw-mobile-card";
+            card.innerHTML = `
+                <div class="hw-mobile-top">
+                    <div>
+                        <a href="${r.repo_url}" target="_blank" rel="noopener" class="hw-mobile-repo dir-ltr">${shortRepo}</a>
+                        <div class="hw-mobile-student">#${idx + 1} · ${r.student_name}</div>
+                    </div>
+                    <span class="tag ${r.overall_score >= 85 ? "tag-green" : "tag-amber"}">${r.overall_score}/100</span>
+                </div>
+                <div class="hw-mobile-foot">
+                    <button type="button" class="btn btn-primary btn-sm btn-touch" onclick="openHomeworkDetailModal('${safeUrl}')">דו"ח מלא</button>
+                    <div class="btn-group">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="reanalyzeRepo('${safeUrl}', '${safeName}')">רענן</button>
+                        ${r.can_delete ? `<button type="button" class="btn btn-ghost btn-sm" style="color:var(--red-ink);" onclick="deleteHomeworkReview('${safeUrl}')">מחיקה</button>` : ""}
+                    </div>
+                </div>
+            `;
+            mobileList.appendChild(card);
+        }
     });
 }
 
