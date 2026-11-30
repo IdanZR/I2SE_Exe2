@@ -1,10 +1,10 @@
-# Render Blueprint — One-Click Permanent HTTPS Course Portal (Zero Lecturer Setup!)
-# Uses SMARTCLASS_SURFACE=cloud (Cloud Hotspot-IP Pinning):
-# - Lecturer simply turns on Mobile Hotspot and opens the permanent HTTPS URL in Chrome.
-# - Opening Attendance / uploading a photo pins the Lecturer's outgoing Hotspot NAT IP.
-# - Students on the Lecturer's Hotspot share that NAT IP -> verified for QR + seat check-in.
-# - Students at home / on own cellular have a different IP -> Attendance blocked (403),
-#   while Discussion, Live Polls, Lecture Summaries & Homework Review stay open 24/7!
+# Render Blueprint — Option 3: 24/7 Central Cloud Portal + Local Hotspot Attendance Gateway
+# - Portal & SQLite DB stay online 24/7 on Render (Discussion, Polls, Summaries, Homework).
+# - During class, Lecturer double-clicks `start_hotspot_gateway.bat` (Windows Mobile Hotspot).
+# - Students on Lecturer's Hotspot scan the QR -> local gateway verifies Hotspot subnet
+#   (blocking campus/home Wi-Fi!) and redirects with a single-use HMAC-SHA256 ticket.
+# - When attendance ends, Lecturer clicks "סגירת נוכחות וכיבוי שער Hotspot" in browser:
+#   local gateway stops cleanly while Render stays online 24/7!
 services:
   - type: web
     name: ariel-smartclass
@@ -17,9 +17,11 @@ services:
       - key: PYTHON_VERSION
         value: "3.12.7"
       - key: SMARTCLASS_SURFACE
-        value: "cloud"
+        value: "gateway_cloud"
       - key: SMARTCLASS_TRUST_PROXY
         value: "1"
+      - key: SMARTCLASS_GATEWAY_SECRET
+        value: "smartclass-ariel-hotspot-2026"
       - key: SMARTCLASS_DEMO_MODE
         value: "1"
       - key: LECTURER_PASSCODE

@@ -24,11 +24,39 @@ class NetworkGuard:
         "127.0.0.0/8",       # Localhost / lecturer machine
     )
 
+    # Strictly Mobile Hotspot subnets ONLY — excludes campus/home Wi-Fi (10.0.0.0/8, 192.168.0.0/16, 172.16.0.0/12)!
+    STRICT_HOTSPOT_SUBNETS = (
+        "192.168.137.0/24",  # Windows Mobile Hotspot
+        "172.20.10.0/24",    # iOS / macOS Personal Hotspot
+        "192.168.43.0/24",   # Android Mobile Hotspot
+        "192.168.42.0/24",   # Android USB / Wi-Fi tethering
+    )
+
     def __init__(self, allowed_cidrs: Optional[List[str]] = None) -> None:
         cidrs = allowed_cidrs if allowed_cidrs is not None else list(self.DEFAULT_CLASSROOM_SUBNETS)
         self.allowed_subnets: List[ipaddress.IPv4Network] = [
             ipaddress.IPv4Network(cidr, strict=False) for cidr in cidrs
         ]
+        self.strict_hotspot_subnets: List[ipaddress.IPv4Network] = [
+            ipaddress.IPv4Network(cidr, strict=False) for cidr in self.STRICT_HOTSPOT_SUBNETS
+        ]
+
+    def is_strict_hotspot_client(self, client_ip: str, allow_loopback: bool = False) -> bool:
+        """
+        Return True ONLY if client_ip belongs to an actual Mobile Hotspot subnet
+        (192.168.137.x Windows, 172.20.10.x iOS/macOS, 192.168.43.x Android).
+        Strictly REJECTS shared campus/home Wi-Fi ranges like 10.x.x.x or 192.168.1.x!
+        """
+        cleaned = self.normalize_ip(client_ip)
+        if not cleaned:
+            return False
+        if allow_loopback and cleaned in ("127.0.0.1", "::1", "localhost"):
+            return True
+        try:
+            addr = ipaddress.IPv4Address(cleaned)
+        except ValueError:
+            return False
+        return any(addr in subnet for subnet in self.strict_hotspot_subnets)
 
     @staticmethod
     def normalize_ip(raw_ip: str) -> str:

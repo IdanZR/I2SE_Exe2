@@ -21,6 +21,9 @@ class UserSession:
     group: str = ""
     title: str = ""
     in_roster: bool = False
+    # Option 3 (Gateway-Cloud): bound when a single-use HMAC Hotspot ticket is redeemed
+    hotspot_verified_session_id: str = ""
+    hotspot_verified_ip: str = ""
 
     def to_public_dict(self) -> Dict[str, object]:
         data = asdict(self)

@@ -3120,3 +3120,46 @@ button.poll-choice-card {
     flex-wrap: wrap;
     gap: 10px;
 }
+
+/* Option 3: Lecturer Local Hotspot Gateway Status Strip */
+.gateway-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-right: 4px solid var(--brand-accent);
+    border-radius: var(--radius-md);
+    padding: 10px 14px;
+    margin-bottom: 12px;
+}
+
+.gateway-strip-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.gateway-strip-detail {
+    font-size: 13.5px;
+    color: var(--ink-secondary);
+}
+
+.btn-danger-outline {
+    background: #fff;
+    color: #b71c1c;
+    border: 1px solid #ef9a9a;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+    background: #ffebee;
+    border-color: #c62828;
+}
+
+.btn-danger-outline:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}

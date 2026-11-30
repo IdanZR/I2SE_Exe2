@@ -25,13 +25,17 @@ let expandedSummaryIds = new Set();
 let summarySearchQuery = "";
 let homeworkSearchQuery = "";
 let qrHostOverride = "";
+let pendingHotspotTicket = "";
+let localGatewayVerifyUrl = "";
+let localGatewayOnline = false;
 let pollTimer = null;
 
 document.addEventListener("DOMContentLoaded", async () => {
-    // Capture QR session binding from URL query parameters (?session=...&token=...)
+    // Capture QR session binding & optional Option-3 Hotspot proof ticket from URL query parameters
     const urlParams = new URLSearchParams(window.location.search);
     const urlSid = (urlParams.get("session") || "").trim();
     const urlTok = (urlParams.get("token") || "").trim();
+    const urlTicket = (urlParams.get("hotspot_ticket") || "").trim();
     if (urlSid || urlTok) {
         qrSessionId = urlSid;
         qrSessionToken = urlTok;
@@ -40,6 +44,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     } else {
         qrSessionId = sessionStorage.getItem("smartclass_qr_session") || "";
         qrSessionToken = sessionStorage.getItem("smartclass_qr_token") || "";
+    }
+    if (urlTicket) {
+        pendingHotspotTicket = urlTicket;
+        sessionStorage.setItem("smartclass_hotspot_ticket", urlTicket);
+        // Strip single-use ticket from the address bar immediately so it cannot be accidentally shared
+        try {
+            urlParams.delete("hotspot_ticket");
+            const cleanQuery = urlParams.toString();
+            const cleanUrl = `${window.location.pathname}${cleanQuery ? "?" + cleanQuery : ""}${window.location.hash}`;
+            window.history.replaceState({}, "", cleanUrl);
+        } catch (e) {}
+    } else {
+        pendingHotspotTicket = sessionStorage.getItem("smartclass_hotspot_ticket") || "";
     }
 
     const savedToken = sessionStorage.getItem("smartclass_token") || "";
@@ -184,10 +201,126 @@ function enterPortal() {
     currentWizardStep = 1;
     goToStudentStep(1);
     applyRoleVisibility();
-    refreshState();
+    if (pendingHotspotTicket) {
+        redeemPendingHotspotTicket().then(() => refreshState());
+    } else {
+        refreshState();
+    }
 
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(refreshState, 4000);
+}
+
+async function redeemPendingHotspotTicket() {
+    if (!pendingHotspotTicket || !currentUser) return;
+    const ticketToRedeem = pendingHotspotTicket;
+    pendingHotspotTicket = "";
+    sessionStorage.removeItem("smartclass_hotspot_ticket");
+    try {
+        const res = await fetch("/api/attendance/redeem_hotspot_ticket", {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({ hotspot_ticket: ticketToRedeem }),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+            showToast(`אומתת בהצלחה דרך ה-Hotspot הכיתתי (${data.hotspot_ip})! ניתן לסמן מושב.`);
+        } else if (data && data.error) {
+            showToast(data.error, "error");
+        }
+    } catch (err) {
+        console.error("Hotspot ticket redemption error:", err);
+    }
+}
+
+async function probeLocalGateway(showFeedback = false) {
+    const badge = document.getElementById("gatewayStatusBadge");
+    const detail = document.getElementById("gatewayStatusDetail");
+    const shutBtn = document.getElementById("shutdownGatewayBtn");
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1400);
+        const res = await fetch("http://127.0.0.1:8765/status", {
+            method: "GET",
+            signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+            const info = await res.json();
+            localGatewayOnline = Boolean(info.gateway_online);
+            localGatewayVerifyUrl = info.gateway_verify_url || "";
+            if (badge) {
+                badge.className = "tag tag-green";
+                badge.textContent = `שער Hotspot מקומי פעיל (${info.hotspot_ip}:${info.port})`;
+            }
+            if (detail) {
+                detail.textContent = info.hotspot_active
+                    ? "רשת ה-Hotspot מזוהה — קוד ה-QR מופנה אוטומטית לשער הכיתתי (Wi-Fi אוניברסיטאי חסום)."
+                    : "השער פעיל — ודא ש-Windows Mobile Hotspot דלוק במחשב המרצה.";
+            }
+            if (shutBtn) shutBtn.disabled = false;
+            if (showFeedback) {
+                showToast("שער ה-Hotspot המקומי זוהה בהצלחה.");
+                refreshState();
+            }
+            return true;
+        }
+    } catch (e) {
+        // Local gateway is not running on this machine
+    }
+    localGatewayOnline = false;
+    localGatewayVerifyUrl = "";
+    if (badge) {
+        badge.className = "tag tag-amber";
+        badge.textContent = "שער Hotspot מקומי כבוי";
+    }
+    if (detail) {
+        detail.innerHTML = 'להפעלת נוכחות בכיתה לחץ דאבל-קליק על <code>start_hotspot_gateway.bat</code> במחשב המרצה.';
+    }
+    if (shutBtn) shutBtn.disabled = true;
+    if (showFeedback) {
+        showToast("שער ה-Hotspot המקומי לא נמצא פעיל על 127.0.0.1:8765.", "error");
+    }
+    return false;
+}
+
+async function closeAttendanceAndShutdownGateway() {
+    if (!confirm("לסגור את סבב הנוכחות ולכבות את שער ה-Hotspot המקומי? (האתר בענן ימשיך לפעול 24/7 לשאר הפעילויות)")) {
+        return;
+    }
+    try {
+        await fetch("/api/attendance/toggle", {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({ is_open: false }),
+        });
+    } catch (e) {}
+
+    let shutOk = false;
+    try {
+        const res = await fetch("http://127.0.0.1:8765/shutdown", { method: "POST" });
+        shutOk = res.ok;
+    } catch (e) {}
+
+    localGatewayOnline = false;
+    localGatewayVerifyUrl = "";
+    const badge = document.getElementById("gatewayStatusBadge");
+    const detail = document.getElementById("gatewayStatusDetail");
+    const shutBtn = document.getElementById("shutdownGatewayBtn");
+    if (badge) {
+        badge.className = "tag tag-amber";
+        badge.textContent = "שער ה-Hotspot כובה";
+    }
+    if (detail) {
+        detail.textContent = "סבב הנוכחות נסגר ושער ה-Hotspot המקומי כובה. האתר בענן ממשיך לפעול 24/7.";
+    }
+    if (shutBtn) shutBtn.disabled = true;
+    showToast(
+        shutOk
+            ? "הנוכחות נסגרה ושער ה-Hotspot המקומי כובה בהצלחה. האתר בענן נשאר פתוח 24/7."
+            : "הנוכחות נסגרה (שער ה-Hotspot המקומי כבר היה כבוי)."
+    );
+    refreshState();
 }
 
 async function handleLogout() {
@@ -258,8 +391,16 @@ async function refreshState() {
     if (document.querySelector(".card-actions-menu[open]")) return;
 
     try {
+        if (
+            currentUser.role === "lecturer" &&
+            currentAppState &&
+            currentAppState.access_surface === "gateway_cloud"
+        ) {
+            await probeLocalGateway(false);
+        }
         const q = new URLSearchParams();
         if (qrHostOverride) q.set("qr_host", qrHostOverride);
+        if (localGatewayVerifyUrl) q.set("gateway_url", localGatewayVerifyUrl);
         const queryStr = q.toString() ? `?${q.toString()}` : "";
         const res = await fetch(`/api/state${queryStr}`, {
             headers: authHeaders(),
@@ -269,7 +410,18 @@ async function refreshState() {
             return;
         }
         const data = await res.json();
+        const firstGatewayDetect =
+            currentUser.role === "lecturer" &&
+            data.access_surface === "gateway_cloud" &&
+            (!currentAppState || currentAppState.access_surface !== "gateway_cloud");
         currentAppState = data;
+        const gwBar = document.getElementById("lecturerGatewayBar");
+        if (gwBar) {
+            gwBar.classList.toggle("hidden", data.access_surface !== "gateway_cloud" || currentUser.role !== "lecturer");
+        }
+        if (firstGatewayDetect) {
+            probeLocalGateway(false);
+        }
         updatePassiveNetworkDisplay(data.is_classroom_network, data.client_ip, data.access_surface);
         renderAll();
     } catch (err) {

@@ -18,10 +18,12 @@ from app.attendance_service import AttendanceService, PhotoReplaceConflictError
 from app.auth import SessionManager, UserSession
 from app.engagement_service import EngagementService
 from app.headcount_service import HeadcountService
+from app.hotspot_ticket import HotspotTicketError, HotspotTicketManager
 from app.llm_service import LLMService
 from app.network_guard import NetworkAccessError, NetworkGuard
 from app.roster_service import RosterService
 from app.storage import SQLiteStore
+import urllib.parse
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
@@ -56,10 +58,12 @@ class ApplicationContext:
         require_roster_membership: bool = True,
         classroom_port: int = 8000,
         load_demo_photo: bool = True,
+        gateway_secret: Optional[str] = None,
     ) -> None:
         self.allow_test_ip_headers = allow_test_ip_headers
         self.classroom_port = int(classroom_port)
         self.load_demo_photo = bool(load_demo_photo)
+        self.ticket_manager = HotspotTicketManager(secret=gateway_secret)
         if demo_mode is None:
             env_demo = os.environ.get("SMARTCLASS_DEMO_MODE", "1").strip().lower()
             self.demo_mode = env_demo not in ("0", "false", "no")
@@ -133,7 +137,7 @@ class BaseAPIHandler(tornado.web.RequestHandler):
 
     def initialize(self, ctx: ApplicationContext, surface: str = "classroom") -> None:
         self.ctx = ctx
-        self.surface = surface if surface in ("classroom", "public", "cloud") else "classroom"
+        self.surface = surface if surface in ("classroom", "public", "cloud", "gateway_cloud") else "classroom"
 
     @property
     def is_public_surface(self) -> bool:
@@ -143,8 +147,21 @@ class BaseAPIHandler(tornado.web.RequestHandler):
     def is_cloud_surface(self) -> bool:
         return self.surface == "cloud"
 
+    @property
+    def is_gateway_cloud_surface(self) -> bool:
+        return self.surface == "gateway_cloud"
+
+    def has_verified_gateway_ticket(self, session: Optional[UserSession]) -> bool:
+        """True iff this student session redeemed a valid single-use Hotspot ticket for the active session."""
+        if session is None:
+            return False
+        return (
+            bool(session.hotspot_verified_ip)
+            and session.hotspot_verified_session_id == self.ctx.attendance_service.session_id
+        )
+
     def _trust_proxy_headers(self) -> bool:
-        if self.is_cloud_surface:
+        if self.is_cloud_surface or self.is_gateway_cloud_surface:
             return True
         return os.environ.get("SMARTCLASS_TRUST_PROXY", "0").strip().lower() in ("1", "true", "yes")
 
@@ -516,11 +533,35 @@ class StateHandler(BaseAPIHandler):
             is_classroom_net = False
         elif viewer_role == "lecturer":
             qr_host_override = self.get_argument("qr_host", default="").strip()
+            gateway_url_arg = self.get_argument("gateway_url", default="").strip().rstrip("/")
             host_header = self.request.host or ""
             proto = self.get_effective_protocol()
+            sid = self.ctx.attendance_service.session_id
+            tok = self.ctx.attendance_service.session_token
 
-            if self.is_cloud_surface:
+            if self.is_gateway_cloud_surface:
+                # QR points to the Lecturer's local Hotspot Gateway (192.168.137.1:8765/verify)
+                gw_verify = "http://192.168.137.1:8765/verify"
+                if gateway_url_arg:
+                    try:
+                        parsed_gw = urllib.parse.urlparse(gateway_url_arg)
+                        gw_host = (parsed_gw.hostname or "").strip()
+                        if parsed_gw.scheme == "http" and (
+                            self.ctx.network_guard.is_strict_hotspot_client(gw_host, allow_loopback=True)
+                        ):
+                            gw_verify = gateway_url_arg
+                    except Exception:
+                        pass
+                target_origin = f"{proto}://{host_header}" if host_header else ""
+                qs = urllib.parse.urlencode(
+                    {"session": sid, "token": tok, "target": target_origin}
+                    if target_origin
+                    else {"session": sid, "token": tok}
+                )
+                base_url = f"{gw_verify}?{qs}"
+            elif self.is_cloud_surface:
                 effective_host = qr_host_override or host_header or "localhost:8000"
+                base_url = f"{proto}://{effective_host}/?session={sid}&token={tok}"
             else:
                 ips = self.ctx.network_guard.detect_host_lan_ips()
                 pref_ip = ips.get("preferred_qr_ip", ips["lan_ip"])
@@ -533,42 +574,72 @@ class StateHandler(BaseAPIHandler):
                     effective_host = f"{pref_ip}:{c_port}"
                 else:
                     effective_host = host_header
+                base_url = f"{proto}://{effective_host}/?session={sid}&token={tok}"
 
-            base_url = (
-                f"{proto}://{effective_host}/"
-                f"?session={self.ctx.attendance_service.session_id}"
-                f"&token={self.ctx.attendance_service.session_token}"
-            )
             attendance_payload = self.ctx.attendance_service.get_session_state(base_url=base_url)
-            is_classroom_net = True if self.is_cloud_surface else self.check_classroom_network(client_ip)
+            is_classroom_net = (
+                True
+                if (self.is_cloud_surface or self.is_gateway_cloud_surface)
+                else self.check_classroom_network(client_ip)
+            )
         else:
-            is_classroom_net = self.check_classroom_network(client_ip)
-            if self.is_cloud_surface and not is_classroom_net:
-                attendance_payload = {
-                    "access_surface": "cloud",
-                    "attendance_blocked_public": True,
-                    "course_name": self.ctx.roster_service.course_name,
-                    "is_open": False,
-                    "photo_url": "",
-                    "detected_boxes": [],
-                    "qr_svg": "",
-                    "qr_url": "",
-                    "session_id": "",
-                    "session_token": "",
-                    "roster": [],
-                    "check_ins": [],
-                    "public_notice": (
-                        "אתם מחוברים מרחוק (מהבית או מסלולר — כתובת הרשת אינה תואמת ל-Hotspot של המרצה). "
-                        "דיון, סקרים, סיכומי הרצאות וסקירת מטלות זמינים כאן כרגיל. "
-                        "לסימון נוכחות יש להתחבר ל-Hotspot של המרצה בכיתה ולסרוק את קוד ה-QR."
-                    ),
-                }
+            if self.is_gateway_cloud_surface:
+                is_classroom_net = self.has_verified_gateway_ticket(session)
+                if is_classroom_net:
+                    client_ip = session.hotspot_verified_ip
+                    attendance_payload = self.ctx.attendance_service.get_student_session_state(
+                        student_name=session.full_name,
+                        student_email=session.email,
+                        student_id=session.student_id,
+                    )
+                else:
+                    attendance_payload = {
+                        "access_surface": "gateway_cloud",
+                        "attendance_blocked_public": True,
+                        "course_name": self.ctx.roster_service.course_name,
+                        "is_open": False,
+                        "photo_url": "",
+                        "detected_boxes": [],
+                        "qr_svg": "",
+                        "qr_url": "",
+                        "session_id": "",
+                        "session_token": "",
+                        "roster": [],
+                        "check_ins": [],
+                        "public_notice": (
+                            "דיווח נוכחות דורש חיבור ל-Hotspot של המרצה בכיתה וסריקת קוד ה-QR מהמסך "
+                            "(חיבור דרך Wi-Fi של האוניברסיטה או מהבית חסום לנוכחות). "
+                            "דיון, סקרים, סיכומי הרצאות וסקירת מטלות זמינים כאן 24/7."
+                        ),
+                    }
             else:
-                attendance_payload = self.ctx.attendance_service.get_student_session_state(
-                    student_name=session.full_name,
-                    student_email=session.email,
-                    student_id=session.student_id,
-                )
+                is_classroom_net = self.check_classroom_network(client_ip)
+                if self.is_cloud_surface and not is_classroom_net:
+                    attendance_payload = {
+                        "access_surface": "cloud",
+                        "attendance_blocked_public": True,
+                        "course_name": self.ctx.roster_service.course_name,
+                        "is_open": False,
+                        "photo_url": "",
+                        "detected_boxes": [],
+                        "qr_svg": "",
+                        "qr_url": "",
+                        "session_id": "",
+                        "session_token": "",
+                        "roster": [],
+                        "check_ins": [],
+                        "public_notice": (
+                            "אתם מחוברים מרחוק (מהבית או מסלולר — כתובת הרשת אינה תואמת ל-Hotspot של המרצה). "
+                            "דיון, סקרים, סיכומי הרצאות וסקירת מטלות זמינים כאן כרגיל. "
+                            "לסימון נוכחות יש להתחבר ל-Hotspot של המרצה בכיתה ולסרוק את קוד ה-QR."
+                        ),
+                    }
+                else:
+                    attendance_payload = self.ctx.attendance_service.get_student_session_state(
+                        student_name=session.full_name,
+                        student_email=session.email,
+                        student_id=session.student_id,
+                    )
 
         self.write_json({
             "demo_mode": self.ctx.demo_mode,
@@ -609,6 +680,12 @@ class AttendancePhotoImageHandler(BaseAPIHandler):
         if self.is_cloud_surface and session.role != "lecturer" and not self.check_classroom_network(self.get_client_ip()):
             self.write_json(
                 {"ok": False, "error": "תמונת הכיתה זמינה לצפייה רק בחיבור ל-Hotspot של המרצה בכיתה."},
+                status=403,
+            )
+            return
+        if self.is_gateway_cloud_surface and session.role != "lecturer" and not self.has_verified_gateway_ticket(session):
+            self.write_json(
+                {"ok": False, "error": "תמונת הכיתה זמינה לצפייה רק לאחר אימות דרך שער ה-Hotspot של המרצה בכיתה."},
                 status=403,
             )
             return
@@ -878,10 +955,46 @@ class AttendancePhotoHandler(BaseAPIHandler):
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
+class AttendanceRedeemHotspotTicketHandler(BaseAPIHandler):
+    """
+    POST /api/attendance/redeem_hotspot_ticket — Redeem a single-use HMAC-SHA256 Hotspot ticket
+    issued by the Lecturer's local Hotspot Gateway (192.168.137.1:8765/verify).
+    """
+
+    def post(self) -> None:
+        if not self.require_classroom_surface():
+            return
+        session = self.require_auth()
+        if session is None:
+            return
+        body = self.get_json_body()
+        raw_ticket = str(body.get("hotspot_ticket", "")).strip()
+        if not raw_ticket:
+            self.write_json({"ok": False, "error": "חסר אישור חיבור ל-Hotspot (hotspot_ticket)."}, status=400)
+            return
+        try:
+            verified = self.ctx.ticket_manager.verify_and_consume(
+                ticket=raw_ticket,
+                expected_session_id=self.ctx.attendance_service.session_id,
+                expected_session_token=self.ctx.attendance_service.session_token,
+            )
+            session.hotspot_verified_session_id = verified["session_id"]
+            session.hotspot_verified_ip = verified["hotspot_ip"]
+            self.write_json({
+                "ok": True,
+                "hotspot_ip": verified["hotspot_ip"],
+                "session_id": verified["session_id"],
+            })
+        except HotspotTicketError as err:
+            self.ctx.attendance_service.unverified_ip_attempts += 1
+            self.write_json({"ok": False, "error": str(err), "code": "invalid_hotspot_ticket"}, status=403)
+
+
 class AttendanceCheckInHandler(BaseAPIHandler):
     """
     POST /api/attendance/checkin — Authenticated student self-check-in.
-    Identity comes strictly from server session; network verified strictly from socket peer IP;
+    Identity comes strictly from server session; network verified strictly from socket peer IP
+    (or redeemed single-use Hotspot Gateway ticket in gateway_cloud mode);
     QR session_id & session_token bound strictly to the active session.
     """
 
@@ -894,6 +1007,25 @@ class AttendanceCheckInHandler(BaseAPIHandler):
         client_ip = self.get_client_ip()
         qr_session_id = str(body.get("session_id", "")).strip()
         qr_session_token = str(body.get("session_token", "")).strip()
+
+        # In gateway_cloud mode, students MUST hold a redeemed single-use Hotspot Gateway ticket!
+        if self.is_gateway_cloud_surface and session.role != "lecturer":
+            if not self.has_verified_gateway_ticket(session):
+                self.ctx.attendance_service.unverified_ip_attempts += 1
+                self.ctx.persist()
+                self.write_json(
+                    {
+                        "ok": False,
+                        "blocked_by_network_guard": True,
+                        "error": (
+                            "דיווח נוכחות נחסם (403): יש להתחבר ל-Hotspot של המרצה בכיתה "
+                            "ולסרוק את קוד ה-QR מהמסך (חיבור דרך Wi-Fi אוניברסיטאי או מהבית אינו מאושר)."
+                        ),
+                    },
+                    status=403,
+                )
+                return
+            client_ip = session.hotspot_verified_ip
 
         # Identity is server-authoritative: students can only check in themselves
         if session.role == "lecturer" and (body.get("student_name") or body.get("student_id")):
@@ -1546,7 +1678,7 @@ def create_app(
       on the Lecturer's Hotspot can check in while home/cellular students are blocked (403) from
       attendance but still access Polls, Discussion, Summaries & Homework 24/7.
     """
-    if surface not in ("classroom", "public", "cloud"):
+    if surface not in ("classroom", "public", "cloud", "gateway_cloud"):
         raise ValueError(f"Unsupported surface: {surface!r}")
 
     if ctx is None:
@@ -1583,6 +1715,7 @@ def create_app(
         att_route(r"/api/attendance/toggle", AttendanceToggleOpenHandler),
         att_route(r"/api/attendance/photo", AttendancePhotoHandler),
         att_route(r"/api/attendance/photo_image", AttendancePhotoImageHandler),
+        att_route(r"/api/attendance/redeem_hotspot_ticket", AttendanceRedeemHotspotTicketHandler),
         att_route(r"/api/attendance/checkin", AttendanceCheckInHandler),
         att_route(r"/api/attendance/revoke", AttendanceRevokeHandler),
         att_route(r"/api/attendance/cancel_self", AttendanceCancelSelfHandler),
@@ -1648,10 +1781,10 @@ def resolve_server_config(
     - SMARTCLASS_SURFACE=dual      -> Default local mode: Classroom (:8000) + Public Tunnel Origin (127.0.0.1:8001).
     """
     raw_mode = os.environ.get("SMARTCLASS_SURFACE", "dual").strip().lower()
-    mode = raw_mode if raw_mode in ("dual", "public", "classroom", "cloud") else "dual"
+    mode = raw_mode if raw_mode in ("dual", "public", "classroom", "cloud", "gateway_cloud") else "dual"
     cloud_port_env = os.environ.get("PORT", "").strip()
 
-    if mode in ("public", "classroom", "cloud"):
+    if mode in ("public", "classroom", "cloud", "gateway_cloud"):
         bind_port = int(
             port
             if port is not None
@@ -1700,7 +1833,7 @@ def main(
         load_demo_photo=(cfg["mode"] != "public"),
     )
 
-    if cfg["mode"] in ("public", "classroom", "cloud"):
+    if cfg["mode"] in ("public", "classroom", "cloud", "gateway_cloud"):
         single_app = create_app(ctx=shared_ctx, surface=cfg["mode"])
         single_app.listen(cfg["bind_port"], address=cfg["bind_host"])
         print("=" * 72, flush=True)
@@ -1711,6 +1844,8 @@ def main(
             print("   * Attendance / Roster APIs : BLOCKED (403 - Hotspot classroom only)", flush=True)
         elif cfg["mode"] == "cloud":
             print("   * Attendance Mode          : Cloud Hotspot-IP Pinning (pins Lecturer's Hotspot NAT IP)", flush=True)
+        elif cfg["mode"] == "gateway_cloud":
+            print("   * Attendance Mode          : Option 3 — Local Hotspot Gateway + 24/7 Cloud Portal", flush=True)
         print("=" * 72, flush=True)
         tornado.ioloop.IOLoop.current().start()
         return

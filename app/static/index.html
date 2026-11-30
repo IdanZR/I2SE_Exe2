@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=18" />
+    <link rel="stylesheet" href="/styles.css?v=19" />
 </head>
 <body>
     <!-- ====================================================================
@@ -308,6 +308,22 @@
                             </button>
                             <button class="btn btn-ghost btn-sm" onclick="toggleLecturerGuideModal(true)">
                                 מדריך
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Option 3: Local Hotspot Gateway Status Strip (Visible ONLY in gateway_cloud mode) -->
+                    <div id="lecturerGatewayBar" class="gateway-strip hidden">
+                        <div class="gateway-strip-info">
+                            <span id="gatewayStatusBadge" class="tag tag-amber">בודק חיבור לשער ה-Hotspot המקומי...</span>
+                            <span id="gatewayStatusDetail" class="gateway-strip-detail">להפעלת שער הנוכחות המקומי לחץ דאבל-קליק על <code>start_hotspot_gateway.bat</code></span>
+                        </div>
+                        <div class="toolbar-cluster">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="probeLocalGateway(true)">
+                                רענון זיהוי שער
+                            </button>
+                            <button type="button" id="shutdownGatewayBtn" class="btn btn-danger-outline btn-sm" onclick="closeAttendanceAndShutdownGateway()" disabled>
+                                סגירת נוכחות וכיבוי שער Hotspot
                             </button>
                         </div>
                     </div>
@@ -1041,6 +1057,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=18"></script>
+    <script src="/app.js?v=19"></script>
 </body>
 </html>

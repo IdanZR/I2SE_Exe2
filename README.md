@@ -63,7 +63,7 @@ This project implements a unified, lightweight **Tornado** web application (`app
 | **5** | Software Requirements Specification (SRS) | [`docs/SRS.md`](docs/SRS.md) |
 | **6** | Main Use Cases (Client Stories) | [`docs/USE_CASES.md`](docs/USE_CASES.md) |
 | **7 & 8** | Main Software Components, Class Diagrams & Sequence Diagrams | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| **9** | Testing Strategy (67 passing automated unit, security, CV, dual-listener, cloud Hotspot-IP pinning, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
+| **9** | Testing Strategy (70 passing automated unit, security, CV, dual-listener, Option-3 Hotspot Gateway E2E, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
 | **RBAC & CRUD** | Full System Logic, State Machines & Role Permissions Specification | [`docs/SYSTEM_LOGIC_SPEC.md`](docs/SYSTEM_LOGIC_SPEC.md) |
 | **10–12** | KISS Tornado Web App Demo & 10-Minute Live Playbook | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
 
@@ -97,21 +97,21 @@ cloudflared tunnel --url http://127.0.0.1:8001
 - **Live Acceptance Check:**
   1. On a phone over cellular data, open the Cloudflare HTTPS URL → vote in an active poll and confirm the Attendance tab blocks check-in with instructions to connect to the classroom Hotspot and scan the QR.
   2. On a phone connected to the classroom Hotspot, scan the QR (`http://192.168.137.1:8000/...`) → select a seat and confirm the check-in appears immediately in the lecturer view.
-#### Option B — Permanent 24/7 1-URL Cloud Portal on Render (Zero Technical Setup for Lecturer!)
-To give both the lecturer and students **one fixed HTTPS URL** they simply type into any browser (no terminal or `:8000` for the lecturer!):
-1. Sign in to [render.com](https://render.com) with GitHub → **New +** → **Blueprint**.
-2. Select repository **`IdanZR/zoomProject`** (Render automatically reads [`render.yaml`](render.yaml)).
-3. Click **Apply** — Render launches in **`SMARTCLASS_SURFACE=cloud`** mode on `0.0.0.0:$PORT` with **Cloud Hotspot-IP Pinning**:
-   - **Lecturer in class:** Turns on Mobile Hotspot on laptop/phone, opens `https://ariel-smartclass.onrender.com`, logs in as Lecturer, uploads the classroom photo / clicks **"פתיחת רישום נוכחות"** → the server automatically pins the Lecturer's outgoing Hotspot NAT IP and projects an HTTPS QR link.
-   - **Student in class (on Lecturer's Hotspot):** Shares the exact same outgoing NAT IP → scans QR, selects seat on the classroom photo, and checks in.
-   - **Student at home / on own cellular:** Arrives with a different IP → Attendance & classroom photo are strictly blocked (**`403`**), while Discussion, Live Polls, Lecture Summaries & Homework Review work 24/7.
+#### Option B — 24/7 Render Cloud Portal + Local Hotspot Attendance Gateway (Recommended Production Architecture!)
+Keeps the portal and central SQLite database online **24/7 on Render** while enforcing **strict Mobile Hotspot-only attendance** (blocking campus/home Wi-Fi `10.x.x.x` / `192.168.1.x` even when Windows Mobile Hotspot shares campus Wi-Fi!):
+1. Deploy [`render.yaml`](render.yaml) on [render.com](https://render.com) (**New + → Blueprint → `IdanZR/zoomProject` → Apply**). Render runs in **`SMARTCLASS_SURFACE=gateway_cloud`** mode (`GET /healthz`).
+2. During class, the Lecturer turns on **Windows Mobile Hotspot** and double-clicks **`start_hotspot_gateway.bat`** (`app/hotspot_gateway.py` on port `8765`).
+3. The Render Lecturer Dashboard automatically detects the local gateway (`http://127.0.0.1:8765/status`) and projects a QR pointing to `http://192.168.137.1:8765/verify?...`.
+4. Students on the Lecturer's Hotspot scan the QR → Gateway verifies strict Hotspot subnet (`192.168.137.0/24` / `172.20.10.0/24` / `192.168.43.0/24`, rejecting campus Wi-Fi with `403`), issues a **single-use HMAC-SHA256 ticket** (120s TTL, anti-WhatsApp replay), and redirects straight to Render to select their face/seat!
+5. When attendance finishes, the Lecturer clicks **"סגירת נוכחות וכיבוי שער Hotspot"** right in the Render browser tab → local gateway stops cleanly while Render stays online 24/7 for Discussion, Polls, Lecture Summaries & Homework!
 - **Configuration Env Vars:**
-  - `SMARTCLASS_SURFACE`: `dual` (default local laptop: Classroom `:8000` + Public `127.0.0.1:8001`), `cloud` (hosted 1-URL Render mode with automatic Hotspot-IP pinning), `public` (attendance always 403), or `classroom`.
+  - `SMARTCLASS_SURFACE`: `dual` (default local laptop: Classroom `:8000` + Public `127.0.0.1:8001`), `gateway_cloud` (Option 3: Render 24/7 + Local Hotspot Gateway), `cloud` (Render 1-URL with cellular Hotspot IP pinning), `public` (attendance always 403), or `classroom`.
+  - `SMARTCLASS_GATEWAY_SECRET`: shared HMAC-SHA256 secret between Render and `start_hotspot_gateway.bat`.
   - `SMARTCLASS_DEMO_MODE=1` (default, lecturer passcode `1234`, DB `data/runtime/teaching_tool.db`) vs `SMARTCLASS_DEMO_MODE=0` (clean production mode, requires `LECTURER_PASSCODE`, disables `/api/attendance/simulate`, DB `data/runtime/teaching_tool_prod.db` or `SMARTCLASS_DB_PATH`; existing rows in the chosen DB file are preserved across restarts).
   - `SMARTCLASS_CLASSROOM_HOST` (`0.0.0.0`), `SMARTCLASS_CLASSROOM_PORT` (`8000`), `SMARTCLASS_PUBLIC_HOST` (`127.0.0.1`), `SMARTCLASS_PUBLIC_PORT` (`8001`), `SMARTCLASS_DISABLE_PUBLIC_LISTENER` (`0`).
   - Optional AI / GitHub env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN`.
 
-### 3. Run the Reproducible Automated Test Suite (67 Tests — To-Do #9)
+### 3. Run the Reproducible Automated Test Suite (70 Tests — To-Do #9)
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
