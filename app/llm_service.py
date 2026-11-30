@@ -581,9 +581,7 @@ class LLMService:
                 continue
             if name.startswith("readme"):
                 readmes.append(p)
-            elif low.endswith(".md") and any(
-                k in low for k in ("srs", "sow", "arch", "design", "test", "tool", "use_case", "doc")
-            ):
+            elif low.endswith((".md", ".txt", ".rst")):
                 docs.append(p)
             elif low.endswith(code_exts) and ("test" in low or "spec" in low):
                 tests.append(p)
@@ -748,32 +746,26 @@ class LLMService:
         metrics = self._analyze_repo_payload(payload)
         files_inspected: List[str] = metrics["files_inspected"]
 
-        # Transparent, strictly evidence-based rubric (0..100)
-        # 1. OOP & Architecture (0..100)
-        oop_score = 20
-        oop_score += min(30, metrics["source_files_count"] * 4)
-        oop_score += min(25, metrics["classes_count"] * 3)
-        oop_score += min(10, metrics["docstrings_count"] // 2)
-        if metrics["has_arch_doc"]:
-            oop_score += 8
-        if metrics["has_diagrams"]:
-            oop_score += 7
+        # Transparent, assignment-agnostic rubric (0..100) evaluating ONLY real code quality,
+        # documentation/writing quality, and testing — never tied to a specific course assignment!
+        # 1. Code Quality & Modularity (0..100, stored in oop_score)
+        oop_score = 25 if metrics["source_files_count"] > 0 else 15
+        oop_score += min(25, metrics["source_files_count"] * 7)
+        oop_score += min(25, metrics["classes_count"] * 5 + metrics["functions_count"] * 2)
+        oop_score += min(15, metrics["docstrings_count"] * 3)
+        if metrics["has_arch_doc"] or metrics["has_diagrams"]:
+            oop_score += 10
         oop_score = min(100, oop_score)
 
-        # 2. Documentation & Planning (0..100)
-        docs_score = 10
+        # 2. Documentation & Written Text Quality (0..100, stored in docs_score)
+        docs_score = 15
         if metrics["has_readme"]:
-            docs_score += 20 + min(15, metrics["readme_words"] // 40)
-        if metrics["has_srs"]:
-            docs_score += 18
-        if metrics["has_sow"]:
-            docs_score += 15
-        if metrics["has_arch_doc"] or metrics["has_diagrams"]:
-            docs_score += 12
-        docs_score += min(10, len(metrics["doc_files"]) * 2)
+            docs_score += 30 + min(25, metrics["readme_words"] // 20)
+        docs_score += min(18, len(metrics["doc_files"]) * 9)
+        docs_score += min(12, metrics["docstrings_count"] * 2)
         docs_score = min(100, docs_score)
 
-        # 3. Testing & Verification (0..100)
+        # 3. Testing & Reliability (0..100)
         tests_score = 10
         if metrics["has_tests"]:
             tests_score += 25
@@ -781,54 +773,57 @@ class LLMService:
             tests_score += min(40, metrics["test_cases_count"] * 3)
         tests_score = min(100, tests_score)
 
-        overall_score = int(round(0.40 * oop_score + 0.35 * docs_score + 0.25 * tests_score))
+        overall_score = int(round(0.45 * oop_score + 0.30 * docs_score + 0.25 * tests_score))
 
-        # Evidence-based strengths & improvements referencing real files and counts
+        # Evidence-based strengths & improvements grounded purely in code & text quality
         strengths: List[str] = []
         improvements: List[str] = []
 
-        if metrics["has_readme"]:
-            strengths.append(f"נמצא README.md ({metrics['readme_words']} מילים שנקראו בפועל).")
-        else:
-            improvements.append("חסר קובץ README.md בשורש המאגר להצגת הפרויקט והוראות ההרצה.")
-
-        if metrics["classes_count"] > 0:
-            sample_cls = ", ".join(metrics["class_names"][:5])
-            strengths.append(
-                f"זוהו {metrics['classes_count']} מחלקות ו-{metrics['functions_count']} פונקציות בקבצים שנקראו (כולל: {sample_cls})."
+        if metrics["has_readme"] and metrics["readme_words"] >= 60:
+            strengths.append(f"קיים קובץ README מפורט וברור ({metrics['readme_words']} מילים שנקראו בפועל).")
+        elif metrics["has_readme"]:
+            improvements.append(
+                f"קובץ ה-README קצר ({metrics['readme_words']} מילים) — מומלץ להרחיב הסבר על המבנה, אופן ההרצה ודוגמאות שימוש."
             )
         else:
-            improvements.append("לא זוהו מחלקות OOP בקובצי הקוד שנסרקו — מומלץ להפריד אחריות למחלקות שירות ומודלים.")
+            improvements.append("חסר קובץ README.md בשורש המאגר להסבר על הפרויקט, מטרתו והוראות ההרצה.")
+
+        if metrics["classes_count"] > 0 or metrics["functions_count"] > 0:
+            sample_cls = f" (כולל: {', '.join(metrics['class_names'][:5])})" if metrics["class_names"] else ""
+            strengths.append(
+                f"מבנה קוד מודולרי: זוהו {metrics['source_files_count']} קובצי קוד, "
+                f"{metrics['classes_count']} מחלקות ו-{metrics['functions_count']} פונקציות{sample_cls}."
+            )
+        else:
+            improvements.append("לא זוהה קוד מקור מובנה בקבצים שנסרקו — מומלץ לפרק את הלוגיקה לפונקציות ומודולים קריאים.")
+
+        if metrics["docstrings_count"] >= 3:
+            strengths.append(f"תיעוד פנימי טוב בקוד ({metrics['docstrings_count']} docstrings שזוהו בקבצים שנקראו).")
+        elif metrics["source_files_count"] > 0:
+            improvements.append("מומלץ להוסיף הערות/docstrings קצרות וברורות לפונקציות ולמחלקות המרכזיות לשיפור הקריאות.")
 
         if metrics["has_tests"]:
             strengths.append(
                 f"נמצאו {metrics['test_files_count']} קובצי בדיקות עם {metrics['test_cases_count']} בדיקות אוטומטיות שנסרקו."
             )
         else:
-            improvements.append("לא נמצאו קובצי בדיקות אוטומטיות (tests/) במאגר — מומלץ להוסיף Unit ו-Integration Tests.")
+            improvements.append("לא נמצאו בדיקות אוטומטיות במאגר — מומלץ להוסיף בדיקות יחידה (Unit Tests) למניעת תקלות.")
 
-        if metrics["has_diagrams"]:
-            strengths.append("זוהו תרשימי ארכיטקטורה (Mermaid / UML) בתוך קובצי התיעוד שנקראו.")
-        else:
-            improvements.append("לא נמצאו תרשימי Mermaid (Class / Sequence Diagrams) בקובצי התיעוד.")
-
-        if not metrics["has_srs"]:
-            improvements.append("לא זוהה מסמך SRS (Software Requirements Specification) במאגר.")
-        if not metrics["has_sow"]:
-            improvements.append("לא זוהה מסמך SoW (Statement of Work) במאגר.")
+        if len(metrics["doc_files"]) > 0:
+            strengths.append(f"קיימים {len(metrics['doc_files'])} קובצי תיעוד ומלל נוספים במאגר.")
 
         if not strengths:
             strengths.append(f"נסרקו {metrics['total_files']} קבצים במאגר (שפה עיקרית: {metrics['language']}).")
         if not improvements:
-            improvements.append("כל רכיבי הקוד, התיעוד (README/SRS/SoW/Mermaid) והבדיקות קיימים ומאומתים מתוך קובצי המאגר.")
+            improvements.append("איכות הקוד, בהירות התיעוד והבדיקות במאגר ברמה גבוהה ועקבית.")
 
         final_engine = engine_label
         summary_text = (
-            f"סקירת קוד אמיתית עבור '{student_name}' ({canonical_url}, ענף {metrics['default_branch']}): "
+            f"סקירת איכות קוד ומלל עבור '{student_name}' ({canonical_url}, ענף {metrics['default_branch']}): "
             f"נקראו {len(files_inspected)} קבצים מתוך {metrics['total_files']} קבצים במאגר "
             f"({metrics['source_files_count']} קובצי קוד, {metrics['test_files_count']} קובצי בדיקות, "
-            f"{metrics['classes_count']} מחלקות, {metrics['test_cases_count']} בדיקות). "
-            f"ציון משוקלל: {overall_score}/100 (OOP: {oop_score}, תיעוד: {docs_score}, בדיקות: {tests_score})."
+            f"{metrics['classes_count']} מחלקות, {metrics['functions_count']} פונקציות, {metrics['test_cases_count']} בדיקות). "
+            f"ציון משוקלל: {overall_score}/100 (איכות קוד: {oop_score}, תיעוד ומלל: {docs_score}, בדיקות: {tests_score})."
         )
 
         # Optional Gemini LLM qualitative review grounded strictly in the real files fetched
@@ -994,7 +989,7 @@ class LLMService:
         top = ranked[0]
         insight = (
             f"השוואה כיתתית בין {n} מאגרים מאומתים: הציון הממוצע הוא {avg_overall}/100 "
-            f"(OOP: {avg_oop}, תיעוד: {avg_docs}, בדיקות: {avg_tests}). "
+            f"(איכות קוד: {avg_oop}, תיעוד ומלל: {avg_docs}, בדיקות: {avg_tests}). "
             f"ההגשה המובילה היא של '{top.student_name}' ({top.overall_score}/100)."
         )
 
@@ -1109,13 +1104,20 @@ class LLMService:
                 f"gemini-2.5-flash:generateContent?key={self.api_key}"
             )
             prompt = (
-                "You are a Software Engineering TA reviewing a student GitHub repository. "
-                "Cite ONLY real files and code seen below. Return valid JSON in Hebrew with keys: "
-                "summary (string), strengths (list of 2-4 strings), improvements (list of 2-4 strings).\n"
+                "You are an objective, general-purpose code and writing quality reviewer evaluating a GitHub repository. "
+                "Do NOT judge the repository against any specific course assignment or template "
+                "(do NOT ask for SRS, SoW, Mermaid diagrams, or specific app features unless the repository itself is about them). "
+                "Evaluate ONLY the actual quality of the code and written text/documentation present in the repository: "
+                "code readability, modularity, naming, error handling, maintainability, test quality, and clarity/structure of the README and written prose. "
+                "Cite ONLY real files, functions, classes, and text shown below. "
+                "Return valid JSON in Hebrew with keys: "
+                "summary (string), strengths (list of 2-4 concise strings), improvements (list of 2-4 concise actionable strings).\n"
                 f"Repository: {canonical_url}\n"
-                f"Measured metrics: classes={metrics['classes_count']}, tests={metrics['test_cases_count']}, "
-                f"source_files={metrics['source_files_count']}, test_files={metrics['test_files_count']}, "
-                f"has_readme={metrics['has_readme']}, has_srs={metrics['has_srs']}, has_sow={metrics['has_sow']}\n"
+                f"Primary language: {metrics['language']} | "
+                f"Measured metrics: source_files={metrics['source_files_count']}, classes={metrics['classes_count']}, "
+                f"functions={metrics['functions_count']}, docstrings={metrics['docstrings_count']}, "
+                f"test_files={metrics['test_files_count']}, tests={metrics['test_cases_count']}, "
+                f"has_readme={metrics['has_readme']} ({metrics['readme_words']} words), extra_doc_files={len(metrics['doc_files'])}\n"
                 f"Inspected excerpts:\n{joined[:8000]}"
             )
             resp = requests.post(

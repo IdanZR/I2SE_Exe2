@@ -2561,8 +2561,8 @@ function openHomeworkDetailModal(repoUrl) {
     document.getElementById("hwDetailBody").innerHTML = `
         <div class="hw-detail-scores">
             <div class="hw-detail-box"><span>ציון משוקלל</span><strong>${item.overall_score}</strong></div>
-            <div class="hw-detail-box"><span>OOP</span><strong>${item.oop_score}</strong></div>
-            <div class="hw-detail-box"><span>תיעוד</span><strong>${item.docs_score}</strong></div>
+            <div class="hw-detail-box"><span>איכות קוד</span><strong>${item.oop_score}</strong></div>
+            <div class="hw-detail-box"><span>תיעוד ומלל</span><strong>${item.docs_score}</strong></div>
             <div class="hw-detail-box"><span>בדיקות</span><strong>${item.tests_score}</strong></div>
         </div>
         ${engineMeta}
