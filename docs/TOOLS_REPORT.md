@@ -60,6 +60,6 @@ python -m unittest tests.test_headcount -v
    - Fetches real repository metadata, recursive tree (`/git/trees/{branch}?recursive=1`), and up to 12 raw source/doc/test files via **GitHub REST API**, parses Python AST (`ast.ClassDef`, `ast.FunctionDef`, `def test_*`, docstrings) and multi-language files, and optionally runs Gemini 2.5 Flash over the real file excerpts.
    - **Reproducible Live Verification Command:**
      ```powershell
-     python -c "from app.llm_service import LLMService; r = LLMService(api_key='', seed_demo=False).review_repository('https://github.com/IdanZR/zoomProject'); print(r.overall_score, len(r.files_inspected), r.files_inspected[:5])"
+     python -c "from app.llm_service import LLMService; r = LLMService(api_key='', seed_demo=False).review_repository('https://github.com/IdanZR/I2SE_Exe2'); print(r.overall_score, len(r.files_inspected), r.files_inspected[:5])"
      ```
-   - **Measured Result on `IdanZR/zoomProject`:** Fetches and inspects 12 real files in parallel (`~3.7s`, down from `17.76s` sequential, while running asynchronously off Tornado's event loop so concurrent classroom requests stay `< 10 ms`), produces identical scores with or without a trailing `/`, and returns HTTP `400` / error for nonexistent repos (`404` from GitHub).
+   - **Measured Result on `IdanZR/I2SE_Exe2`:** Fetches and inspects 12 real files in parallel (`~3.7s`, down from `17.76s` sequential, while running asynchronously off Tornado's event loop so concurrent classroom requests stay `< 10 ms`), produces identical scores with or without a trailing `/`, and returns HTTP `400` / error for nonexistent repos (`404` from GitHub).

@@ -116,9 +116,9 @@ class LLMService:
             local_payload = self._inspect_local_directory(ROOT_DIR)
             if local_payload["tree_paths"]:
                 self._review_from_payload(
-                    canonical_url="https://github.com/IdanZR/zoomProject",
+                    canonical_url="https://github.com/IdanZR/I2SE_Exe2",
                     owner="IdanZR",
-                    repo="zoomProject",
+                    repo="I2SE_Exe2",
                     student_name="פרויקט הקורס (סריקת מאגר נוכחי)",
                     payload=local_payload,
                     submitted_by_email="",

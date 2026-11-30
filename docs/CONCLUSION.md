@@ -53,4 +53,4 @@ We designed, documented, verified, and composed a unified **KISS Web-Based Teach
   - Launch a live in-app KISS poll, vote from student phones, watch real-time percentage bars update, and lock the poll.
 - **Minutes 7:30 – 10:00 (Features 4 & 5 — Grounded Lecture Summary & Live GitHub Code Review):**
   - Paste a fresh transcript (on any topic) or upload `.vtt`/`.srt`/`.mp4` in Tab 4 and verify the generated summary strictly reflects the uploaded input and displays its true `engine_used`.
-  - In Tab 5 (even from a remote/cellular device), submit a real GitHub repository URL (e.g., `https://github.com/IdanZR/zoomProject`), open **"דו"ח מלא"** to show the exact `files_inspected` read from GitHub and AST metrics, and compare multiple repositories in the ranked cohort table.
+  - In Tab 5 (even from a remote/cellular device), submit a real GitHub repository URL (e.g., `https://github.com/IdanZR/I2SE_Exe2`), open **"דו"ח מלא"** to show the exact `files_inspected` read from GitHub and AST metrics, and compare multiple repositories in the ranked cohort table.

@@ -83,9 +83,9 @@ class TestSprint4LLMAndGitHubHonesty(unittest.TestCase):
             seed_demo=False,
             github_fetcher=lambda owner, repo: RICH_REPO_PAYLOAD,
         )
-        r1 = llm.review_repository("https://github.com/IdanZR/zoomProject", student_name="עידן")
-        r2 = llm.review_repository("https://github.com/IdanZR/zoomProject/", student_name="עידן")
-        r3 = llm.review_repository("https://github.com/idanzr/zoomproject.git", student_name="עידן")
+        r1 = llm.review_repository("https://github.com/IdanZR/I2SE_Exe2", student_name="עידן")
+        r2 = llm.review_repository("https://github.com/IdanZR/I2SE_Exe2/", student_name="עידן")
+        r3 = llm.review_repository("https://github.com/idanzr/i2se_exe2.git", student_name="עידן")
 
         self.assertEqual(r1.overall_score, r2.overall_score)
         self.assertEqual(r2.overall_score, r3.overall_score)

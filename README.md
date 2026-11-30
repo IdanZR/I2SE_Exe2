@@ -64,7 +64,7 @@ This project implements a unified, lightweight **Tornado** web application (`app
 | **5** | Software Requirements Specification (SRS) | [`docs/SRS.md`](docs/SRS.md) |
 | **6** | Main Use Cases (Client Stories) | [`docs/USE_CASES.md`](docs/USE_CASES.md) |
 | **7 & 8** | Main Software Components, Class Diagrams & Sequence Diagrams | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| **9** | Testing Strategy (71 passing automated unit, security, CV, dual-listener, Option-3 Hotspot Gateway & in-app downloader E2E, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
+| **9** | Testing Strategy (73 passing automated unit, security, CV, dual-listener, Option-3 Hotspot Gateway, AI config, roster email & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
 | **RBAC & CRUD** | Full System Logic, State Machines & Role Permissions Specification | [`docs/SYSTEM_LOGIC_SPEC.md`](docs/SYSTEM_LOGIC_SPEC.md) |
 | **10–12** | KISS Tornado Web App Demo & 10-Minute Live Playbook | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
 
@@ -100,7 +100,7 @@ cloudflared tunnel --url http://127.0.0.1:8001
   2. On a phone connected to the classroom Hotspot, scan the QR (`http://192.168.137.1:8000/...`) → select a seat and confirm the check-in appears immediately in the lecturer view.
 #### Option B — 24/7 Render Cloud Portal + Standalone Local Hotspot Activator (Recommended Production Architecture!)
 Keeps the portal and central SQLite database online **24/7 on Render** while enforcing **strict Mobile Hotspot-only attendance** (blocking campus/home Wi-Fi `10.x.x.x` / `192.168.1.x` even when Windows Mobile Hotspot shares campus Wi-Fi!):
-1. Deploy [`render.yaml`](render.yaml) on [render.com](https://render.com) (**New + → Blueprint → `IdanZR/zoomProject` → Apply**). Render runs in **`SMARTCLASS_SURFACE=gateway_cloud`** mode (`GET /healthz`).
+1. Deploy [`render.yaml`](render.yaml) on [render.com](https://render.com) (**New + → Blueprint → `IdanZR/I2SE_Exe2` → Apply**). Render runs in **`SMARTCLASS_SURFACE=gateway_cloud`** mode (`GET /healthz`).
 2. **Zero-Code Lecturer Onboarding inside the Web UI:**
    - While the local Hotspot Activator is offline, **"פתיחת רישום נוכחות"** and **"תצוגת הקרנה (QR)"** stay **automatically locked** so attendance cannot be opened without Hotspot verification.
    - Inside the Lecturer Dashboard, the lecturer clicks **"הורדת מפעיל הנוכחות למחשב"** (`GET /api/gateway/download`, Lecturer-only `403` for students) to download a **self-contained, zero-dependency** `SmartClass_Hotspot.bat` (`app/hotspot_launcher_builder.py` — pure Python 3 stdlib, requires no repo clone and no `pip install`, pre-configured with the live Render URL & HMAC secret), alongside an in-app **3-step non-technical Setup Guide** modal.
@@ -114,7 +114,7 @@ Keeps the portal and central SQLite database online **24/7 on Render** while enf
   - `SMARTCLASS_CLASSROOM_HOST` (`0.0.0.0`), `SMARTCLASS_CLASSROOM_PORT` (`8000`), `SMARTCLASS_PUBLIC_HOST` (`127.0.0.1`), `SMARTCLASS_PUBLIC_PORT` (`8001`), `SMARTCLASS_DISABLE_PUBLIC_LISTENER` (`0`).
   - Optional AI / GitHub env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN`.
 
-### 3. Run the Reproducible Automated Test Suite (71 Tests — To-Do #9)
+### 3. Run the Reproducible Automated Test Suite (73 Tests — To-Do #9)
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
