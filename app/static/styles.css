@@ -3163,3 +3163,36 @@ button.poll-choice-card {
     opacity: 0.48;
     cursor: not-allowed;
 }
+
+.btn:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+}
+
+.gateway-guide-dialog {
+    max-width: 600px;
+}
+
+.gateway-guide-lead {
+    font-size: 14.5px;
+    color: var(--ink-secondary);
+    line-height: 1.6;
+    margin-bottom: 14px;
+}
+
+.guide-tip {
+    margin-top: 6px;
+    padding: 8px 10px;
+    background: #fff8e1;
+    border-right: 3px solid var(--amber);
+    border-radius: 6px;
+    font-size: 13.5px;
+    color: var(--ink);
+}
+
+.gateway-guide-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-start;
+}

@@ -233,10 +233,44 @@ async function redeemPendingHotspotTicket() {
     }
 }
 
+function toggleGatewaySetupModal(show) {
+    const modal = document.getElementById("gatewaySetupModal");
+    if (!modal) return;
+    modal.classList.toggle("hidden", !show);
+}
+
+async function downloadHotspotActivator() {
+    try {
+        const res = await fetch("/api/gateway/download", {
+            method: "GET",
+            headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {},
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            showToast(err.error || "לא ניתן להוריד את מפעיל הנוכחות.", "error");
+            return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "SmartClass_Hotspot.bat";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast("מפעיל הנוכחות הורד בהצלחה! לחץ עליו לחיצה כפולה להפעלה — הכפתור ייפתח אוטומטית.");
+    } catch (e) {
+        showToast("שגיאה בהורדת מפעיל הנוכחות.", "error");
+    }
+}
+
 async function probeLocalGateway(showFeedback = false) {
     const badge = document.getElementById("gatewayStatusBadge");
     const detail = document.getElementById("gatewayStatusDetail");
     const shutBtn = document.getElementById("shutdownGatewayBtn");
+    const dlBtn = document.getElementById("gatewayDownloadBtn");
+    const prevOnline = localGatewayOnline;
     try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 1400);
@@ -251,41 +285,61 @@ async function probeLocalGateway(showFeedback = false) {
             localGatewayVerifyUrl = info.gateway_verify_url || "";
             if (badge) {
                 badge.className = "tag tag-green";
-                badge.textContent = `שער Hotspot מקומי פעיל (${info.hotspot_ip}:${info.port})`;
+                badge.textContent = "מפעיל הנוכחות פעיל ומחובר";
             }
             if (detail) {
                 detail.textContent = info.hotspot_active
-                    ? "רשת ה-Hotspot מזוהה — קוד ה-QR מופנה אוטומטית לשער הכיתתי (Wi-Fi אוניברסיטאי חסום)."
-                    : "השער פעיל — ודא ש-Windows Mobile Hotspot דלוק במחשב המרצה.";
+                    ? "רשת ה-Hotspot במחשב זוהתה — ניתן לפתוח כעת רישום נוכחות ולהקרין QR לכיתה."
+                    : "מפעיל הנוכחות פועל — ודא שנקודה חמה ניידת (Mobile Hotspot) דלוקה בהגדרות Windows.";
             }
-            if (shutBtn) shutBtn.disabled = false;
+            if (shutBtn) {
+                shutBtn.disabled = false;
+                shutBtn.classList.remove("hidden");
+            }
+            if (dlBtn) {
+                dlBtn.classList.remove("btn-primary");
+                dlBtn.classList.add("btn-secondary");
+            }
+            if (prevOnline !== localGatewayOnline && currentAppState && currentAppState.attendance) {
+                renderAttendance(currentAppState.attendance);
+            }
             if (showFeedback) {
-                showToast("שער ה-Hotspot המקומי זוהה בהצלחה.");
+                showToast("מפעיל הנוכחות פעיל ומחובר! כעת ניתן לפתוח רישום נוכחות.");
                 refreshState();
             }
             return true;
         }
     } catch (e) {
-        // Local gateway is not running on this machine
+        // Local activator is not running on this machine
     }
     localGatewayOnline = false;
     localGatewayVerifyUrl = "";
     if (badge) {
         badge.className = "tag tag-amber";
-        badge.textContent = "שער Hotspot מקומי כבוי";
+        badge.textContent = "מפעיל הנוכחות אינו פועל במחשב זה";
     }
     if (detail) {
-        detail.innerHTML = 'להפעלת נוכחות בכיתה לחץ דאבל-קליק על <code>start_hotspot_gateway.bat</code> במחשב המרצה.';
+        detail.textContent = "פתיחת רישום הנוכחות נעולה עד להפעלת מפעיל הנוכחות במחשב (כדי לוודא חיבור ל-Hotspot שלך בלבד).";
     }
-    if (shutBtn) shutBtn.disabled = true;
+    if (shutBtn) {
+        shutBtn.disabled = true;
+        shutBtn.classList.add("hidden");
+    }
+    if (dlBtn) {
+        dlBtn.classList.add("btn-primary");
+        dlBtn.classList.remove("btn-secondary");
+    }
+    if (prevOnline !== localGatewayOnline && currentAppState && currentAppState.attendance) {
+        renderAttendance(currentAppState.attendance);
+    }
     if (showFeedback) {
-        showToast("שער ה-Hotspot המקומי לא נמצא פעיל על 127.0.0.1:8765.", "error");
+        showToast("מפעיל הנוכחות טרם זוהה במחשב. הורד והפעל אותו תחילה (ראה מדריך התקנה).", "error");
     }
     return false;
 }
 
 async function closeAttendanceAndShutdownGateway() {
-    if (!confirm("לסגור את סבב הנוכחות ולכבות את שער ה-Hotspot המקומי? (האתר בענן ימשיך לפעול 24/7 לשאר הפעילויות)")) {
+    if (!confirm("לסגור את סבב הנוכחות ולכבות את מפעיל הנוכחות במחשב? (האתר ימשיך לפעול 24/7 לשאר פעילויות הקורס)")) {
         return;
     }
     try {
@@ -307,18 +361,26 @@ async function closeAttendanceAndShutdownGateway() {
     const badge = document.getElementById("gatewayStatusBadge");
     const detail = document.getElementById("gatewayStatusDetail");
     const shutBtn = document.getElementById("shutdownGatewayBtn");
+    const dlBtn = document.getElementById("gatewayDownloadBtn");
     if (badge) {
         badge.className = "tag tag-amber";
-        badge.textContent = "שער ה-Hotspot כובה";
+        badge.textContent = "מפעיל הנוכחות כובה";
     }
     if (detail) {
-        detail.textContent = "סבב הנוכחות נסגר ושער ה-Hotspot המקומי כובה. האתר בענן ממשיך לפעול 24/7.";
+        detail.textContent = "סבב הנוכחות נסגר ומפעיל הנוכחות כובה. האתר ממשיך לפעול 24/7 לדיון, סקרים, סיכומים ומטלות.";
     }
-    if (shutBtn) shutBtn.disabled = true;
+    if (shutBtn) {
+        shutBtn.disabled = true;
+        shutBtn.classList.add("hidden");
+    }
+    if (dlBtn) {
+        dlBtn.classList.add("btn-primary");
+        dlBtn.classList.remove("btn-secondary");
+    }
     showToast(
         shutOk
-            ? "הנוכחות נסגרה ושער ה-Hotspot המקומי כובה בהצלחה. האתר בענן נשאר פתוח 24/7."
-            : "הנוכחות נסגרה (שער ה-Hotspot המקומי כבר היה כבוי)."
+            ? "הנוכחות נסגרה ומפעיל הנוכחות כובה בהצלחה. האתר נשאר פתוח 24/7 מהבית."
+            : "הנוכחות נסגרה (מפעיל הנוכחות כבר היה כבוי)."
     );
     refreshState();
 }
@@ -697,14 +759,34 @@ function renderAttendance(att) {
 
     const kpiState = document.getElementById("kpiSessionState");
     const toggleBtn = document.getElementById("masterToggleOpenBtn");
+    const projBtn = document.getElementById("projectorOpenBtn");
+    const needsGateway = Boolean(
+        currentAppState &&
+        currentAppState.access_surface === "gateway_cloud" &&
+        !localGatewayOnline
+    );
+
     if (isOpen) {
         kpiState.className = "tag tag-green";
         kpiState.textContent = "פתוח לסטודנטים";
         toggleBtn.textContent = "סגירת רישום נוכחות";
+        toggleBtn.disabled = false;
+        toggleBtn.title = "";
+        if (projBtn) projBtn.disabled = false;
+    } else if (needsGateway) {
+        kpiState.className = "tag tag-amber";
+        kpiState.textContent = "נעול — נדרש מפעיל נוכחות";
+        toggleBtn.textContent = "פתיחת רישום נוכחות";
+        toggleBtn.disabled = true;
+        toggleBtn.title = "יש להוריד ולהפעיל תחילה את מפעיל הנוכחות במחשב";
+        if (projBtn) projBtn.disabled = true;
     } else {
         kpiState.className = "tag tag-amber";
         kpiState.textContent = "סגור לסטודנטים";
         toggleBtn.textContent = "פתיחת רישום נוכחות";
+        toggleBtn.disabled = false;
+        toggleBtn.title = "";
+        if (projBtn) projBtn.disabled = false;
     }
 
     const rosterList = att.roster || [];
@@ -1001,6 +1083,17 @@ function handlePhotoClick(event) {
 }
 
 async function toggleAttendanceOpenState() {
+    const currentlyOpen = Boolean(currentAppState && currentAppState.attendance && currentAppState.attendance.is_open);
+    if (
+        !currentlyOpen &&
+        currentAppState &&
+        currentAppState.access_surface === "gateway_cloud" &&
+        !localGatewayOnline
+    ) {
+        showToast("כדי לפתוח רישום נוכחות יש להוריד ולהפעיל תחילה את מפעיל הנוכחות במחשב.", "error");
+        toggleGatewaySetupModal(true);
+        return;
+    }
     const res = await fetch("/api/attendance/toggle", {
         method: "POST",
         headers: authHeaders(),

@@ -11,6 +11,7 @@ import tornado.netutil
 import tornado.testing
 
 from app.hotspot_gateway import create_gateway_app
+from app.hotspot_launcher_builder import build_standalone_gateway_python
 from app.main import ApplicationContext, create_app
 
 
@@ -308,3 +309,56 @@ class TestOption3HotspotGatewayE2E(tornado.testing.AsyncTestCase):
         health = await self.http_client.fetch(self._cloud("/healthz"))
         self.assertEqual(health.code, 200)
         self.assertEqual(json.loads(health.body.decode("utf-8"))["surface"], "gateway_cloud")
+
+    @tornado.testing.gen_test
+    async def test_gateway_download_lecturer_only_and_standalone_script_issues_valid_hmac_ticket(self) -> None:
+        """Lecturer can download standalone SmartClass_Hotspot.bat; Student gets 403; embedded script compiles & issues valid tickets."""
+        lec_tok = await self._login_cloud("בועז", "בן-משה", "boaz@ariel.ac.il", is_lecturer=True, passcode="1234")
+        stu_tok = await self._login_cloud("עידן", "כהן", "idan.cohen@ariel.ac.il")
+
+        # Student MUST get 403 Forbidden (never leaks gateway secret!)
+        stu_dl = await self.http_client.fetch(
+            self._cloud("/api/gateway/download"),
+            headers={"Authorization": f"Bearer {stu_tok}"},
+            raise_error=False,
+        )
+        self.assertEqual(stu_dl.code, 403)
+
+        # Lecturer gets 200 with SmartClass_Hotspot.bat attachment
+        lec_dl = await self.http_client.fetch(
+            self._cloud("/api/gateway/download"),
+            headers={
+                "Authorization": f"Bearer {lec_tok}",
+                "X-Forwarded-Proto": "https",
+                "Host": "ariel-smartclass.onrender.com",
+            },
+            raise_error=False,
+        )
+        self.assertEqual(lec_dl.code, 200)
+        self.assertIn("SmartClass_Hotspot.bat", lec_dl.headers.get("Content-Disposition", ""))
+        bat_text = lec_dl.body.decode("utf-8")
+        self.assertIn("https://ariel-smartclass.onrender.com", bat_text)
+
+        # Verify standalone stdlib Python script compiles cleanly and produces tickets accepted by Cloud TicketManager!
+        py_src = build_standalone_gateway_python(
+            cloud_url="https://ariel-smartclass.onrender.com",
+            secret=self.SHARED_SECRET,
+            port=8765,
+        )
+        ns = {}
+        exec(compile(py_src, "<standalone_gateway>", "exec"), ns)
+        self.assertTrue(ns["is_strict_hotspot_ip"]("192.168.137.50"))
+        self.assertFalse(ns["is_strict_hotspot_ip"]("10.1.6.55"))
+        sid = self.cloud_ctx.attendance_service.session_id
+        stok = self.cloud_ctx.attendance_service.session_token
+        standalone_ticket = ns["issue_ticket"](sid, stok, "192.168.137.50")
+
+        # Redeem the standalone-issued ticket against the real Cloud Portal!
+        redeem = await self.http_client.fetch(
+            self._cloud("/api/attendance/redeem_hotspot_ticket"),
+            method="POST",
+            body=json.dumps({"hotspot_ticket": standalone_ticket}),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {stu_tok}"},
+        )
+        self.assertEqual(redeem.code, 200)
+        self.assertEqual(json.loads(redeem.body.decode("utf-8"))["hotspot_ip"], "192.168.137.50")

@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=19" />
+    <link rel="stylesheet" href="/styles.css?v=20" />
 </head>
 <body>
     <!-- ====================================================================
@@ -235,6 +235,49 @@
             </div>
         </div>
 
+        <!-- Classroom Hotspot Activator Setup Guide Modal (Non-Technical 3-Step Guide) -->
+        <div id="gatewaySetupModal" class="modal-backdrop hidden">
+            <div class="modal-dialog gateway-guide-dialog">
+                <div class="modal-head">
+                    <h3>מדריך הפעלת נוכחות בכיתה (3 צעדים פשוטים)</h3>
+                    <button type="button" class="icon-close" onclick="toggleGatewaySetupModal(false)" aria-label="סגור מדריך">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <p class="gateway-guide-lead">
+                    כדי שרק סטודנטים שיושבים איתך בכיתה ומחוברים ל־<strong>Hotspot</strong> של המחשב שלך יוכלו לדווח נוכחות
+                    (ולחסום סטודנטים שנמצאים בבית או על ה־Wi‑Fi הרגיל של האוניברסיטה), בצע את 3 הצעדים הבאים:
+                </p>
+                <ol class="guide-steps">
+                    <li>
+                        <strong>הפעלת נקודה חמה (Hotspot) במחשב</strong>
+                        <p>פתח במחשב את <strong>הגדרות Windows</strong> ← <strong>רשת ואינטרנט</strong> ← <strong>נקודה חמה ניידת (Mobile Hotspot)</strong> והעבר למצב <strong>פעיל</strong>. הצג לסטודנטים את שם הרשת והסיסמה כדי שיתחברו אליה.</p>
+                    </li>
+                    <li>
+                        <strong>הורדה והפעלה של מפעיל הנוכחות (לחיצה כפולה)</strong>
+                        <p>לחץ למטה על <strong>"הורדת מפעיל הנוכחות למחשב"</strong> ופתח בלחיצה כפולה את הקובץ שירד (<code>SmartClass_Hotspot</code>).</p>
+                        <p class="guide-tip">
+                            <strong>שים לב בפעם הראשונה ב־Windows:</strong> אם מופיע מסך הגנה כחול — לחץ <strong>"מידע נוסף" (More info)</strong> ← <strong>"הפעל בכל זאת" (Run anyway)</strong>. אם חומת האש (Firewall) שואלת — לחץ <strong>"אפשר גישה" (Allow access)</strong>.
+                        </p>
+                    </li>
+                    <li>
+                        <strong>פתיחת נוכחות והקרנת QR (וכיבוי בסיום)</strong>
+                        <p>השאר את החלון הקטן פתוח ברקע וחזור לדפדפן. תוך שניות הסטטוס כאן יהפוך לירוק וכפתור <strong>"פתיחת רישום נוכחות"</strong> ייפתח אוטומטית. בסיום הבדיקה לחץ <strong>"סגירת נוכחות וכיבוי המפעיל"</strong> — המפעיל ייסגר והאתר ימשיך לעבוד מהבית 24/7.</p>
+                    </li>
+                </ol>
+                <div class="modal-foot gateway-guide-foot">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="downloadHotspotActivator()">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>הורדת מפעיל הנוכחות עכשיו</span>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="probeLocalGateway(true)">
+                        בדוק אם הופעל
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="toggleGatewaySetupModal(false)">סגור</button>
+                </div>
+            </div>
+        </div>
+
         <main class="workspace">
             <div id="toastBox" class="toast hidden"></div>
 
@@ -278,7 +321,7 @@
                             <button id="masterToggleOpenBtn" class="btn btn-primary btn-touch" onclick="toggleAttendanceOpenState()">
                                 פתיחת רישום נוכחות
                             </button>
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleProjectorModal(true)">
+                            <button id="projectorOpenBtn" type="button" class="btn btn-secondary btn-sm" onclick="toggleProjectorModal(true)">
                                 <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/><path d="M19 19h2v2h-2z"/></svg>
                                 <span>תצוגת הקרנה (QR)</span>
                             </button>
@@ -312,18 +355,25 @@
                         </div>
                     </div>
 
-                    <!-- Option 3: Local Hotspot Gateway Status Strip (Visible ONLY in gateway_cloud mode) -->
+                    <!-- Option 3: Friendly Classroom Hotspot Activator Card (Visible ONLY in gateway_cloud mode) -->
                     <div id="lecturerGatewayBar" class="gateway-strip hidden">
                         <div class="gateway-strip-info">
-                            <span id="gatewayStatusBadge" class="tag tag-amber">בודק חיבור לשער ה-Hotspot המקומי...</span>
-                            <span id="gatewayStatusDetail" class="gateway-strip-detail">להפעלת שער הנוכחות המקומי לחץ דאבל-קליק על <code>start_hotspot_gateway.bat</code></span>
+                            <span id="gatewayStatusBadge" class="tag tag-amber">בודק אם מפעיל הנוכחות פועל במחשב זה...</span>
+                            <span id="gatewayStatusDetail" class="gateway-strip-detail">כדי לפתוח רישום נוכחות בכיתה (ולחסום Wi‑Fi רגיל או גישה מהבית), הורד והפעל את מפעיל הנוכחות במחשב.</span>
                         </div>
                         <div class="toolbar-cluster">
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="probeLocalGateway(true)">
-                                רענון זיהוי שער
+                            <button type="button" id="gatewayDownloadBtn" class="btn btn-primary btn-sm" onclick="downloadHotspotActivator()">
+                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                <span>הורדת מפעיל הנוכחות למחשב</span>
                             </button>
-                            <button type="button" id="shutdownGatewayBtn" class="btn btn-danger-outline btn-sm" onclick="closeAttendanceAndShutdownGateway()" disabled>
-                                סגירת נוכחות וכיבוי שער Hotspot
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleGatewaySetupModal(true)">
+                                מדריך התקנה והפעלה
+                            </button>
+                            <button type="button" class="btn btn-ghost btn-sm" onclick="probeLocalGateway(true)">
+                                בדוק חיבור
+                            </button>
+                            <button type="button" id="shutdownGatewayBtn" class="btn btn-danger-outline btn-sm hidden" onclick="closeAttendanceAndShutdownGateway()">
+                                סגירת נוכחות וכיבוי המפעיל
                             </button>
                         </div>
                     </div>
@@ -1057,6 +1107,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=19"></script>
+    <script src="/app.js?v=20"></script>
 </body>
 </html>

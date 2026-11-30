@@ -18,6 +18,7 @@ from app.attendance_service import AttendanceService, PhotoReplaceConflictError
 from app.auth import SessionManager, UserSession
 from app.engagement_service import EngagementService
 from app.headcount_service import HeadcountService
+from app.hotspot_launcher_builder import build_windows_launcher_bat
 from app.hotspot_ticket import HotspotTicketError, HotspotTicketManager
 from app.llm_service import LLMService
 from app.network_guard import NetworkAccessError, NetworkGuard
@@ -955,6 +956,29 @@ class AttendancePhotoHandler(BaseAPIHandler):
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
+class GatewayDownloadHandler(BaseAPIHandler):
+    """
+    GET /api/gateway/download — Lecturer-only download of the self-contained Windows Hotspot Activator
+    (`SmartClass_Hotspot.bat`), automatically pre-configured with this server's URL and HMAC secret.
+    """
+
+    def get(self) -> None:
+        if self.require_lecturer() is None:
+            return
+        proto = self.get_effective_protocol()
+        host = self.request.host or "ariel-smartclass.onrender.com"
+        cloud_url = f"{proto}://{host}"
+        bat_bytes = build_windows_launcher_bat(
+            cloud_url=cloud_url,
+            secret=self.ctx.ticket_manager.secret,
+            port=int(os.environ.get("SMARTCLASS_GATEWAY_PORT", "8765")),
+        )
+        self.set_header("Content-Type", "application/octet-stream")
+        self.set_header("Content-Disposition", 'attachment; filename="SmartClass_Hotspot.bat"')
+        self.set_header("Cache-Control", "no-store")
+        self.finish(bat_bytes)
+
+
 class AttendanceRedeemHotspotTicketHandler(BaseAPIHandler):
     """
     POST /api/attendance/redeem_hotspot_ticket — Redeem a single-use HMAC-SHA256 Hotspot ticket
@@ -1716,6 +1740,7 @@ def create_app(
         att_route(r"/api/attendance/photo", AttendancePhotoHandler),
         att_route(r"/api/attendance/photo_image", AttendancePhotoImageHandler),
         att_route(r"/api/attendance/redeem_hotspot_ticket", AttendanceRedeemHotspotTicketHandler),
+        (r"/api/gateway/download", GatewayDownloadHandler, handler_kwargs),
         att_route(r"/api/attendance/checkin", AttendanceCheckInHandler),
         att_route(r"/api/attendance/revoke", AttendanceRevokeHandler),
         att_route(r"/api/attendance/cancel_self", AttendanceCancelSelfHandler),
