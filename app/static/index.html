@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=23" />
+    <link rel="stylesheet" href="/styles.css?v=24" />
 </head>
 <body>
     <!-- ====================================================================
@@ -1098,8 +1098,9 @@
                                 המפתח נשמר בשרת הפעיל בלבד ואינו חשוף לסטודנטים.
                             </p>
                             <div class="ai-key-row">
-                                <input id="geminiApiKeyInput" type="password" placeholder="הדבק מפתח Gemini API (מתחיל ב-AIza...)" class="input input-sm dir-ltr ai-key-input" autocomplete="off" />
-                                <button type="submit" class="btn btn-primary btn-sm">שמירה והפעלת Gemini AI</button>
+                                <input id="geminiApiKeyInput" type="password" placeholder="מפתח Gemini API (מתחיל ב-AIza...)" class="input input-sm dir-ltr ai-key-input" autocomplete="off" />
+                                <input id="githubTokenInput" type="password" placeholder="GitHub Token (אופציונלי — למניעת Rate Limit)" class="input input-sm dir-ltr ai-key-input" autocomplete="off" />
+                                <button type="submit" class="btn btn-primary btn-sm">שמירה והפעלה</button>
                                 <button type="button" id="clearGeminiKeyBtn" class="btn btn-danger-outline btn-sm hidden" onclick="clearGeminiApiKey()">הסרת מפתח</button>
                             </div>
                         </form>
@@ -1163,6 +1164,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=23"></script>
+    <script src="/app.js?v=24"></script>
 </body>
 </html>

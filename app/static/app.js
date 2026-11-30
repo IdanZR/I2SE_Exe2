@@ -559,22 +559,28 @@ function renderAiStatus(aiStatus) {
 async function saveAiApiConfig(event) {
     if (event) event.preventDefault();
     const input = document.getElementById("geminiApiKeyInput");
+    const ghInput = document.getElementById("githubTokenInput");
     const key = (input ? input.value : "").trim();
-    if (!key) {
-        showToast("יש להדביק מפתח Gemini API לפני השמירה.", "error");
+    const ghTok = (ghInput ? ghInput.value : "").trim();
+    if (!key && !ghTok) {
+        showToast("יש להדביק מפתח Gemini API (או GitHub Token) לפני השמירה.", "error");
         return;
     }
+    const payload = {};
+    if (key) payload.gemini_api_key = key;
+    if (ghTok) payload.github_token = ghTok;
     const res = await fetch("/api/ai/config", {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ gemini_api_key: key }),
+        body: JSON.stringify(payload),
     });
     const data = await res.json();
     if (res.ok && data.ok) {
         if (input) input.value = "";
+        if (ghInput) ghInput.value = "";
         if (currentAppState) currentAppState.ai_status = data.ai_status;
         renderAiStatus(data.ai_status);
-        showToast("מפתח Gemini AI נשמר והופעל מיד עבור סקירת המטלות וסיכומי ההרצאות!");
+        showToast("הגדרות ה-API נשמרו והופעלו מיד! כעת ניתן ללחוץ 'ניתוח מחדש' או לבדוק מאגר.");
     } else {
         showToast(data.error || "שגיאה בשמירת המפתח.", "error");
     }
@@ -2650,35 +2656,52 @@ async function submitHomeworkReview() {
         showToast("נא להזין כתובת מאגר GitHub.", "error");
         return;
     }
-    showToast("שולף קבצים מ-GitHub ומריץ ניתוח AST ברקע...");
-    const res = await fetch("/api/homework/review", {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ student_name: studentName, repo_url: repoUrl }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-        document.getElementById("hwRepoUrl").value = "";
-        toggleHomeworkSubmitDrawer(false);
-        currentAppState.homework_comparison = data.homework_comparison;
-        renderHomework(data.homework_comparison);
-        showToast(`מאגר המטלה של ${studentName} נותח והושווה.`);
-    } else {
-        showToast(data.error || "שגיאה בניתוח המאגר", "error");
+    showToast("שולף קבצים מ-GitHub ומריץ ניתוח עומק ברקע...");
+    try {
+        const res = await fetch("/api/homework/review", {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({ student_name: studentName, repo_url: repoUrl }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+            document.getElementById("hwRepoUrl").value = "";
+            toggleHomeworkSubmitDrawer(false);
+            currentAppState.homework_comparison = data.homework_comparison;
+            renderHomework(data.homework_comparison);
+            showToast(`מאגר המטלה של ${studentName} נותח ונשמר.`);
+            if (data.review && data.review.repo_url) {
+                openHomeworkDetailModal(data.review.repo_url);
+            }
+        } else {
+            showToast(data.error || "שגיאה בניתוח המאגר", "error");
+        }
+    } catch (err) {
+        showToast("שגיאת תקשורת מול השרת בעת ניתוח המאגר.", "error");
     }
 }
 
 async function reanalyzeRepo(repoUrl, studentName) {
-    const res = await fetch("/api/homework/review", {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ student_name: studentName, repo_url: repoUrl }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-        currentAppState.homework_comparison = data.homework_comparison;
-        renderHomework(data.homework_comparison);
-        showToast(`המאגר של ${studentName} נותח מחדש בהצלחה.`);
+    showToast(`שולף קבצים מ-GitHub ומריץ ניתוח מחדש עבור ${studentName}...`);
+    try {
+        const res = await fetch("/api/homework/review", {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({ student_name: studentName, repo_url: repoUrl }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+            currentAppState.homework_comparison = data.homework_comparison;
+            renderHomework(data.homework_comparison);
+            showToast(`המאגר של ${studentName} נותח מחדש בהצלחה.`);
+            if (data.review && data.review.repo_url) {
+                openHomeworkDetailModal(data.review.repo_url);
+            }
+        } else {
+            showToast(data.error || "שגיאה בניתוח מחדש של המאגר", "error");
+        }
+    } catch (err) {
+        showToast("שגיאת תקשורת מול השרת בעת ניתוח מחדש.", "error");
     }
 }
 
