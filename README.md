@@ -21,7 +21,7 @@ Current online and classroom teaching tools (e.g., fragmented LMS platforms, man
 This project implements a unified, lightweight **Tornado** web application (`app/`) with durable **SQLite** persistence (`app/storage.py`), server-side session RBAC (`app/auth.py`), and two responsive views (**Lecturer Dashboard** and **Student Mobile Web App**) covering five core features:
 
 ### Feature 1 (Main Feature): Hotspot-Gated, Session-Bound & Neural CV Cross-Validated Attendance
-- **Dynamic Course Roster (`CSV` & Excel `.xlsx`):** Not hardcoded to any single class. Lecturers can upload any course roster (`CSV` or `.xlsx`), keyed strictly by unique `student_id` (preventing same-name overwrites), with automatic session/photo reset on course change.
+- **Dynamic Course Roster (`CSV` & Excel `.xlsx`) + Structured Email Management:** Not hardcoded to any single class. Lecturers can upload any course roster (`CSV` or `.xlsx`), add students via a structured form with required academic email validation and duplicate-email protection, edit emails inline, search/filter by attendance status, and switch courses with automatic session/photo reset (keyed strictly by unique `student_id`).
 - **Server-Authoritative Auth & Physical Classroom Network Gate (`SessionManager` + `NetworkGuard`):** Lecturers authenticate via server-issued opaque `HttpOnly`/`Bearer` tokens; only devices physically connected to the lecturer's classroom Hotspot/LAN (`request.remote_ip`) can submit `/api/attendance/checkin`, while QR codes cryptographically bind check-ins to the active `session_id` + `session_token`.
 - **Genuine Pre-Trained Neural Headcount (`HeadcountService` — OpenCV YuNet ONNX):** Runs multi-scale + overlapping `2x2` tiled **OpenCV Zoo YuNet** (`app/models_cv/face_detection_yunet_2023mar.onnx`, 227 KB, 100% offline) to detect and number visible students (`#1 .. #N`), returning `0` on blank/adversarial images and never auto-opening or validating `0`-headcount photos.
 - **3-Step Mobile Wizard, Projector Mode, Privacy & Spreadsheet Export:** Compact mobile UI (`93.6px` sticky header, above-the-fold login, photo-first seat selection with zoom, row filter & `<canvas>` portrait crop shown after selection), `1280×720` full-screen Projector QR mode, privacy-scoped state payloads (`< 4 KB`, no peer PII, `ETag`-cached `/api/attendance/photo_image`), honest collision alerts even after session close, and Excel-compatible UTF-8 BOM `CSV` export.
@@ -38,7 +38,8 @@ This project implements a unified, lightweight **Tornado** web application (`app
 
 ### Feature 5: Real GitHub Homework Deep Review & Cross-Student Comparison
 - Accessible **both in class and remotely from home** (not restricted by the classroom Hotspot gate).
-- Strictly validates and canonicalizes `https://github.com/<owner>/<repo>` URLs, fetches real repository trees and raw `README`/source/test files via **GitHub REST API**, parses Python `ast` and multi-language code metrics (plus optional Gemini critique), displays the exact `files_inspected`, and exports ranked cohort CSV comparisons.
+- **Assignment-Agnostic Code & Documentation Quality Review:** Strictly validates and canonicalizes `https://github.com/<owner>/<repo>` URLs (updating existing entries cleanly on resubmission without duplicates), fetches real repository trees and raw `README`/doc/source/test files in parallel via **GitHub REST API**, parses Python `ast` and multi-language code metrics, and evaluates any repository strictly on **code quality & modularity**, **documentation & text clarity**, and **testing** (never tied to a single assignment template).
+- **Live In-App AI Key Configuration (`POST /api/ai/config`):** Lecturers can paste a free **Gemini API Key** (and optional **GitHub Token**) directly inside the Homework tab — activating **Gemini 2.5 Flash** immediately for both Homework Reviews and Lecture Summaries (text/video/audio) without restarting the server (strictly Lecturer-only `403` for students; raw keys are never echoed back). Displays the exact `files_inspected`, auto-opens the full report modal, and exports ranked cohort CSV comparisons.
 
 ---
 
@@ -72,16 +73,27 @@ This project implements a unified, lightweight **Tornado** web application (`app
 
 ## 5. Quickstart: Installing, Running & Verifying
 
-### 1. Install Dependencies
-From the `Ex2_Teaching_Tool` directory:
+### Prerequisites
+- **Python 3.10+** (tested on Python 3.12) and `pip`.
+
+### 1. Clone & Install Dependencies
 ```powershell
+git clone https://github.com/IdanZR/I2SE_Exe2.git
+cd I2SE_Exe2
+
+# Optional (recommended): create & activate a virtual environment
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
 pip install -r requirements.txt
 ```
+*(No external native build tools or API keys are required to install and run all 73 tests or the local server; `opencv-python-headless` and the 227 KB YuNet ONNX model are included offline.)*
 
-### 2. Launch the KISS Web Application (Dual-Surface Listeners — To-Do #10 & #11)
+### 2. Launch Locally (Option A — Dual-Surface Listeners — To-Do #10 & #11)
 ```powershell
 python -m app.main
 ```
+Open **`http://127.0.0.1:8000`** in your browser (demo lecturer passcode: `1234`, or use the collapsible **"כניסה להדגמה"** quick-login links).
 A single Tornado process starts **two listeners sharing the same `ApplicationContext` and SQLite database**:
 
 | Entrypoint | Default Address | Available Features | Security Boundary |
@@ -98,13 +110,14 @@ cloudflared tunnel --url http://127.0.0.1:8001
 - **Live Acceptance Check:**
   1. On a phone over cellular data, open the Cloudflare HTTPS URL → vote in an active poll and confirm the Attendance tab blocks check-in with instructions to connect to the classroom Hotspot and scan the QR.
   2. On a phone connected to the classroom Hotspot, scan the QR (`http://192.168.137.1:8000/...`) → select a seat and confirm the check-in appears immediately in the lecturer view.
+
 #### Option B — 24/7 Render Cloud Portal + Standalone Local Hotspot Activator (Recommended Production Architecture!)
 Keeps the portal and central SQLite database online **24/7 on Render** while enforcing **strict Mobile Hotspot-only attendance** (blocking campus/home Wi-Fi `10.x.x.x` / `192.168.1.x` even when Windows Mobile Hotspot shares campus Wi-Fi!):
 1. Deploy [`render.yaml`](render.yaml) on [render.com](https://render.com) (**New + → Blueprint → `IdanZR/I2SE_Exe2` → Apply**). Render runs in **`SMARTCLASS_SURFACE=gateway_cloud`** mode (`GET /healthz`).
 2. **Zero-Code Lecturer Onboarding inside the Web UI:**
    - While the local Hotspot Activator is offline, **"פתיחת רישום נוכחות"** and **"תצוגת הקרנה (QR)"** stay **automatically locked** so attendance cannot be opened without Hotspot verification.
    - Inside the Lecturer Dashboard, the lecturer clicks **"הורדת מפעיל הנוכחות למחשב"** (`GET /api/gateway/download`, Lecturer-only `403` for students) to download a **self-contained, zero-dependency** `SmartClass_Hotspot.bat` (`app/hotspot_launcher_builder.py` — pure Python 3 stdlib, requires no repo clone and no `pip install`, pre-configured with the live Render URL & HMAC secret), alongside an in-app **3-step non-technical Setup Guide** modal.
-3. The Lecturer turns on **Windows Mobile Hotspot** and double-clicks the downloaded activator (or `start_hotspot_gateway.bat` locally). The Render Lecturer Dashboard automatically detects it (`http://127.0.0.1:8765/status`), unlocks attendance opening, and projects a QR pointing to `http://192.168.137.1:8765/verify?...`.
+3. The Lecturer turns on **Windows Mobile Hotspot** and double-clicks the downloaded activator (or `start_hotspot_gateway.bat` locally). *(One-time Windows note: allow inbound TCP port `8765` when Windows Firewall prompts — or via PowerShell Admin: `New-NetFirewallRule -DisplayName "SmartClass Hotspot 8765" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Any`.)* The Render Lecturer Dashboard automatically detects it (`http://127.0.0.1:8765/status`), unlocks attendance opening, and projects a QR pointing to `http://192.168.137.1:8765/verify?...`.
 4. Students on the Lecturer's Hotspot scan the QR → the local activator verifies strict Hotspot subnets (`192.168.137.0/24` / `172.20.10.0/24` / `192.168.43.0/24`, rejecting campus/home Wi-Fi with `403`), issues a **single-use HMAC-SHA256 ticket** (120s TTL, nonce-protected against WhatsApp forwarding), and redirects straight to Render (`POST /api/attendance/redeem_hotspot_ticket`) to select their face/seat!
 5. When attendance finishes, the Lecturer clicks **"סגירת נוכחות וכיבוי המפעיל"** right in the Render browser tab → the local activator shuts down cleanly (`POST http://127.0.0.1:8765/shutdown`, loopback-only) while **Render stays online 24/7** for Discussion, Polls, Lecture Summaries & Homework!
 - **Configuration Env Vars:**
@@ -112,7 +125,7 @@ Keeps the portal and central SQLite database online **24/7 on Render** while enf
   - `SMARTCLASS_GATEWAY_SECRET`: shared HMAC-SHA256 secret between Render and the downloaded/local Hotspot Activator.
   - `SMARTCLASS_DEMO_MODE=1` (default, lecturer passcode `1234`, DB `data/runtime/teaching_tool.db`) vs `SMARTCLASS_DEMO_MODE=0` (clean production mode, requires `LECTURER_PASSCODE`, disables `/api/attendance/simulate`, DB `data/runtime/teaching_tool_prod.db` or `SMARTCLASS_DB_PATH`; existing rows in the chosen DB file are preserved across restarts).
   - `SMARTCLASS_CLASSROOM_HOST` (`0.0.0.0`), `SMARTCLASS_CLASSROOM_PORT` (`8000`), `SMARTCLASS_PUBLIC_HOST` (`127.0.0.1`), `SMARTCLASS_PUBLIC_PORT` (`8001`), `SMARTCLASS_DISABLE_PUBLIC_LISTENER` (`0`).
-  - Optional AI / GitHub env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN`.
+  - Optional AI / GitHub env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN` (can also be configured live by the Lecturer inside the Homework tab via `POST /api/ai/config`).
 
 ### 3. Run the Reproducible Automated Test Suite (73 Tests — To-Do #9)
 ```powershell
