@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=21" />
+    <link rel="stylesheet" href="/styles.css?v=22" />
 </head>
 <body>
     <!-- ====================================================================
@@ -1069,6 +1069,26 @@
                         </div>
                     </div>
 
+                    <!-- Lecturer-Only Inline Gemini API Key Configuration Panel -->
+                    <details id="aiKeyPanel" class="ai-key-panel lecturer-only role-hidden">
+                        <summary class="ai-key-summary">
+                            <span>הגדרת מפתח Gemini AI לניתוח עומק וסיכומים</span>
+                            <span id="aiKeyStatusTag" class="tag tag-amber">מנוע סטטי (ללא מפתח Gemini)</span>
+                        </summary>
+                        <form class="ai-key-body" onsubmit="saveAiApiConfig(event)">
+                            <p class="ai-key-note">
+                                הזן מפתח חינמי מ־<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>
+                                כדי להפעיל מיד את <strong>Gemini 2.5 Flash</strong> על סקירת המטלות (איכות קוד ומלל) ועל סיכומי ההרצאות (כולל וידאו/אודיו).
+                                המפתח נשמר בשרת הפעיל בלבד ואינו חשוף לסטודנטים.
+                            </p>
+                            <div class="ai-key-row">
+                                <input id="geminiApiKeyInput" type="password" placeholder="הדבק מפתח Gemini API (מתחיל ב-AIza...)" class="input input-sm dir-ltr ai-key-input" autocomplete="off" />
+                                <button type="submit" class="btn btn-primary btn-sm">שמירה והפעלת Gemini AI</button>
+                                <button type="button" id="clearGeminiKeyBtn" class="btn btn-danger-outline btn-sm hidden" onclick="clearGeminiApiKey()">הסרת מפתח</button>
+                            </div>
+                        </form>
+                    </details>
+
                     <!-- Cohort Averages Strip -->
                     <div class="hw-kpi-strip">
                         <div class="hw-kpi">
@@ -1143,6 +1163,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=21"></script>
+    <script src="/app.js?v=22"></script>
 </body>
 </html>

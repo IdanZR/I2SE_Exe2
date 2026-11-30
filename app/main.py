@@ -642,11 +642,22 @@ class StateHandler(BaseAPIHandler):
                         student_id=session.student_id,
                     )
 
+        def _mask_key(raw: str) -> str:
+            val = (raw or "").strip()
+            if not val:
+                return ""
+            return f"{val[:4]}...{val[-4:]}" if len(val) >= 10 else "****"
+
         self.write_json({
             "demo_mode": self.ctx.demo_mode,
             "access_surface": self.surface,
             "client_ip": "public-tunnel" if self.is_public_surface else client_ip,
             "is_classroom_network": is_classroom_net,
+            "ai_status": {
+                "gemini_configured": bool(self.ctx.llm_service.api_key),
+                "gemini_masked": _mask_key(self.ctx.llm_service.api_key) if viewer_role == "lecturer" else "",
+                "github_token_configured": bool(self.ctx.llm_service.github_token),
+            },
             "attendance": attendance_payload,
             "comments": self.ctx.engagement_service.list_comments(
                 viewer_email=viewer_email, viewer_role=viewer_role
@@ -1671,6 +1682,53 @@ class HomeworkBatchHandler(BaseAPIHandler):
             self.write_json({"ok": False, "error": str(exc)}, status=400)
 
 
+class AIConfigHandler(BaseAPIHandler):
+    """
+    POST /api/ai/config — Lecturer-only live configuration of Gemini API Key (and optional GitHub Token).
+    Takes effect immediately across Homework Deep Reviews and Lecture Summaries (text/video/audio).
+    Raw secrets are never echoed back in responses.
+    """
+
+    @staticmethod
+    def _mask(raw: str) -> str:
+        val = (raw or "").strip()
+        if not val:
+            return ""
+        return f"{val[:4]}...{val[-4:]}" if len(val) >= 10 else "****"
+
+    def post(self) -> None:
+        if self.require_lecturer() is None:
+            return
+        body = self.get_json_body()
+        if body.get("clear_gemini_key"):
+            self.ctx.llm_service.api_key = ""
+        elif "gemini_api_key" in body:
+            raw_key = str(body.get("gemini_api_key") or "").strip()
+            if len(raw_key) < 10:
+                self.write_json(
+                    {"ok": False, "error": "מפתח Gemini API נראה קצר מדי או לא תקין."},
+                    status=400,
+                )
+                return
+            self.ctx.llm_service.api_key = raw_key
+
+        if body.get("clear_github_token"):
+            self.ctx.llm_service.github_token = ""
+        elif "github_token" in body:
+            raw_gh = str(body.get("github_token") or "").strip()
+            if raw_gh:
+                self.ctx.llm_service.github_token = raw_gh
+
+        self.write_json({
+            "ok": True,
+            "ai_status": {
+                "gemini_configured": bool(self.ctx.llm_service.api_key),
+                "gemini_masked": self._mask(self.ctx.llm_service.api_key),
+                "github_token_configured": bool(self.ctx.llm_service.github_token),
+            },
+        })
+
+
 class HomeworkExportHandler(BaseAPIHandler):
     def get(self) -> None:
         if self.require_lecturer() is None:
@@ -1764,6 +1822,7 @@ def create_app(
         (r"/api/homework/delete", HomeworkDeleteHandler, handler_kwargs),
         (r"/api/homework/batch", HomeworkBatchHandler, handler_kwargs),
         (r"/api/homework/export", HomeworkExportHandler, handler_kwargs),
+        (r"/api/ai/config", AIConfigHandler, handler_kwargs),
         (
             r"/(.*)",
             NoCacheStaticFileHandler,

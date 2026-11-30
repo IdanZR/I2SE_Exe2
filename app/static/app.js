@@ -536,6 +536,63 @@ function renderAll() {
     renderPolls(currentAppState.active_poll, currentAppState.polls || []);
     renderSummaries(currentAppState.summaries);
     renderHomework(currentAppState.homework_comparison);
+    renderAiStatus(currentAppState.ai_status);
+}
+
+function renderAiStatus(aiStatus) {
+    const tag = document.getElementById("aiKeyStatusTag");
+    const clearBtn = document.getElementById("clearGeminiKeyBtn");
+    if (!tag) return;
+    const isOn = Boolean(aiStatus && aiStatus.gemini_configured);
+    if (isOn) {
+        tag.className = "tag tag-green";
+        const masked = aiStatus.gemini_masked ? ` (${aiStatus.gemini_masked})` : "";
+        tag.textContent = `Gemini 2.5 Flash פעיל${masked}`;
+        if (clearBtn) clearBtn.classList.remove("hidden");
+    } else {
+        tag.className = "tag tag-amber";
+        tag.textContent = "מנוע סטטי (ניתן להוסיף מפתח Gemini)";
+        if (clearBtn) clearBtn.classList.add("hidden");
+    }
+}
+
+async function saveAiApiConfig(event) {
+    if (event) event.preventDefault();
+    const input = document.getElementById("geminiApiKeyInput");
+    const key = (input ? input.value : "").trim();
+    if (!key) {
+        showToast("יש להדביק מפתח Gemini API לפני השמירה.", "error");
+        return;
+    }
+    const res = await fetch("/api/ai/config", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ gemini_api_key: key }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+        if (input) input.value = "";
+        if (currentAppState) currentAppState.ai_status = data.ai_status;
+        renderAiStatus(data.ai_status);
+        showToast("מפתח Gemini AI נשמר והופעל מיד עבור סקירת המטלות וסיכומי ההרצאות!");
+    } else {
+        showToast(data.error || "שגיאה בשמירת המפתח.", "error");
+    }
+}
+
+async function clearGeminiApiKey() {
+    if (!confirm("להסיר את מפתח ה-Gemini AI מהשרת ולחזור למנוע הסטטי?")) return;
+    const res = await fetch("/api/ai/config", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ clear_gemini_key: true }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+        if (currentAppState) currentAppState.ai_status = data.ai_status;
+        renderAiStatus(data.ai_status);
+        showToast("מפתח Gemini הוסר — המערכת חזרה למנוע הניתוח הסטטי.");
+    }
 }
 
 // =====================================================================

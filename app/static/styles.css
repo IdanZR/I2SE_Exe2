@@ -3285,3 +3285,56 @@ button.poll-choice-card {
         grid-template-columns: 1fr;
     }
 }
+
+/* Lecturer Inline Gemini AI Key Panel */
+.ai-key-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 10px 14px;
+    margin-bottom: 12px;
+}
+
+.ai-key-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--brand-dark);
+    list-style: none;
+}
+
+.ai-key-summary::-webkit-details-marker { display: none; }
+
+.ai-key-body {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+
+.ai-key-note {
+    font-size: 13px;
+    color: var(--ink-secondary);
+    line-height: 1.55;
+    margin: 0 0 10px;
+}
+
+.ai-key-note a {
+    color: var(--brand-accent);
+    font-weight: 600;
+}
+
+.ai-key-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.ai-key-input {
+    flex: 1 1 260px;
+}

@@ -340,3 +340,39 @@ class TestWebTeachingAPI(tornado.testing.AsyncHTTPTestCase):
             body=json.dumps({"scenario": "match"}),
         )
         self.assertEqual(r_sim.code, 400)
+
+    def test_lecturer_can_configure_and_clear_gemini_api_key_while_student_blocked(self) -> None:
+        _, _, lec_h = self._login("בועז", "בן-משה", "boaz@ariel.ac.il", is_lecturer=True, passcode="1234")
+        _, _, stu_h = self._login("נועה", "לוי", "noa@ariel.ac.il")
+
+        # Student MUST get 403 Forbidden
+        r_stu = self.fetch(
+            "/api/ai/config",
+            method="POST",
+            headers=stu_h,
+            body=json.dumps({"gemini_api_key": "AIzaStudentAttempt123456"}),
+        )
+        self.assertEqual(r_stu.code, 403)
+
+        # Lecturer sets key -> 200 OK, masked in /api/state (never echoed raw)
+        r_set = self.fetch(
+            "/api/ai/config",
+            method="POST",
+            headers=lec_h,
+            body=json.dumps({"gemini_api_key": "AIzaSyDemoTestKey987654"}),
+        )
+        self.assertEqual(r_set.code, 200)
+        body = json.loads(r_set.body.decode("utf-8"))
+        self.assertTrue(body["ai_status"]["gemini_configured"])
+        self.assertEqual(body["ai_status"]["gemini_masked"], "AIza...7654")
+        self.assertNotIn("AIzaSyDemoTestKey987654", r_set.body.decode("utf-8"))
+
+        # Clear key -> returns to static mode
+        r_clr = self.fetch(
+            "/api/ai/config",
+            method="POST",
+            headers=lec_h,
+            body=json.dumps({"clear_gemini_key": True}),
+        )
+        self.assertEqual(r_clr.code, 200)
+        self.assertFalse(json.loads(r_clr.body.decode("utf-8"))["ai_status"]["gemini_configured"])
