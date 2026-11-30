@@ -24,7 +24,8 @@ This project implements a unified, lightweight **Tornado** web application (`app
 - **Dynamic Course Roster (`CSV` & Excel `.xlsx`):** Not hardcoded to any single class. Lecturers can upload any course roster (`CSV` or `.xlsx`), keyed strictly by unique `student_id` (preventing same-name overwrites), with automatic session/photo reset on course change.
 - **Server-Authoritative Auth & Physical Classroom Network Gate (`SessionManager` + `NetworkGuard`):** Lecturers authenticate via server-issued opaque `HttpOnly`/`Bearer` tokens; only devices physically connected to the lecturer's classroom Hotspot/LAN (`request.remote_ip`) can submit `/api/attendance/checkin`, while QR codes cryptographically bind check-ins to the active `session_id` + `session_token`.
 - **Genuine Pre-Trained Neural Headcount (`HeadcountService` — OpenCV YuNet ONNX):** Runs multi-scale + overlapping `2x2` tiled **OpenCV Zoo YuNet** (`app/models_cv/face_detection_yunet_2023mar.onnx`, 227 KB, 100% offline) to detect and number visible students (`#1 .. #N`), returning `0` on blank/adversarial images and never auto-opening or validating `0`-headcount photos.
-- **3-Step Mobile Wizard, Privacy & Spreadsheet Export:** Students explicitly select their seat (with mobile zoom, row filter pills, and `<canvas>` portrait crop), receive privacy-scoped state payloads (`< 4 KB`, no peer PII, `ETag`-cached `/api/attendance/photo_image`), see honest collision alerts even after session close, and lecturers export Excel-compatible UTF-8 BOM `CSV` reports.
+- **3-Step Mobile Wizard, Projector Mode, Privacy & Spreadsheet Export:** Compact mobile UI (`93.6px` sticky header, above-the-fold login, photo-first seat selection with zoom, row filter & `<canvas>` portrait crop shown after selection), `1280×720` full-screen Projector QR mode, privacy-scoped state payloads (`< 4 KB`, no peer PII, `ETag`-cached `/api/attendance/photo_image`), honest collision alerts even after session close, and Excel-compatible UTF-8 BOM `CSV` export.
+- **Non-Blocking Async Execution & Concurrency Safety:** Blocking GitHub REST/AST reviews, Gemini API calls, and OpenCV YuNet face detection run off the Tornado `IOLoop` (`ThreadPoolExecutor`), with optimistic `expected_session_id` concurrency guards preventing in-flight course-switch race conditions (`409 stale_session`) and explicit confirmation before replacing a photo with active check-ins.
 
 ### Feature 2: Real-Time & Offline Comments / Suggestions Board
 - Students submit named or anonymous questions in real time during class or offline from home, starting at `0` likes with toggleable single `+1` upvote per user, search/category filters, author/lecturer edit & delete, pinning, and official lecturer replies.
@@ -63,7 +64,7 @@ This project implements a unified, lightweight **Tornado** web application (`app
 | **5** | Software Requirements Specification (SRS) | [`docs/SRS.md`](docs/SRS.md) |
 | **6** | Main Use Cases (Client Stories) | [`docs/USE_CASES.md`](docs/USE_CASES.md) |
 | **7 & 8** | Main Software Components, Class Diagrams & Sequence Diagrams | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| **9** | Testing Strategy (70 passing automated unit, security, CV, dual-listener, Option-3 Hotspot Gateway E2E, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
+| **9** | Testing Strategy (71 passing automated unit, security, CV, dual-listener, Option-3 Hotspot Gateway & in-app downloader E2E, async concurrency, persistence & API tests) | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) |
 | **RBAC & CRUD** | Full System Logic, State Machines & Role Permissions Specification | [`docs/SYSTEM_LOGIC_SPEC.md`](docs/SYSTEM_LOGIC_SPEC.md) |
 | **10–12** | KISS Tornado Web App Demo & 10-Minute Live Playbook | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) & `app/` |
 
@@ -97,21 +98,32 @@ cloudflared tunnel --url http://127.0.0.1:8001
 - **Live Acceptance Check:**
   1. On a phone over cellular data, open the Cloudflare HTTPS URL → vote in an active poll and confirm the Attendance tab blocks check-in with instructions to connect to the classroom Hotspot and scan the QR.
   2. On a phone connected to the classroom Hotspot, scan the QR (`http://192.168.137.1:8000/...`) → select a seat and confirm the check-in appears immediately in the lecturer view.
-#### Option B — 24/7 Render Cloud Portal + Local Hotspot Attendance Gateway (Recommended Production Architecture!)
+#### Option B — 24/7 Render Cloud Portal + Standalone Local Hotspot Activator (Recommended Production Architecture!)
 Keeps the portal and central SQLite database online **24/7 on Render** while enforcing **strict Mobile Hotspot-only attendance** (blocking campus/home Wi-Fi `10.x.x.x` / `192.168.1.x` even when Windows Mobile Hotspot shares campus Wi-Fi!):
 1. Deploy [`render.yaml`](render.yaml) on [render.com](https://render.com) (**New + → Blueprint → `IdanZR/zoomProject` → Apply**). Render runs in **`SMARTCLASS_SURFACE=gateway_cloud`** mode (`GET /healthz`).
-2. During class, the Lecturer turns on **Windows Mobile Hotspot** and double-clicks **`start_hotspot_gateway.bat`** (`app/hotspot_gateway.py` on port `8765`).
-3. The Render Lecturer Dashboard automatically detects the local gateway (`http://127.0.0.1:8765/status`) and projects a QR pointing to `http://192.168.137.1:8765/verify?...`.
-4. Students on the Lecturer's Hotspot scan the QR → Gateway verifies strict Hotspot subnet (`192.168.137.0/24` / `172.20.10.0/24` / `192.168.43.0/24`, rejecting campus Wi-Fi with `403`), issues a **single-use HMAC-SHA256 ticket** (120s TTL, anti-WhatsApp replay), and redirects straight to Render to select their face/seat!
-5. When attendance finishes, the Lecturer clicks **"סגירת נוכחות וכיבוי שער Hotspot"** right in the Render browser tab → local gateway stops cleanly while Render stays online 24/7 for Discussion, Polls, Lecture Summaries & Homework!
+2. **Zero-Code Lecturer Onboarding inside the Web UI:**
+   - While the local Hotspot Activator is offline, **"פתיחת רישום נוכחות"** and **"תצוגת הקרנה (QR)"** stay **automatically locked** so attendance cannot be opened without Hotspot verification.
+   - Inside the Lecturer Dashboard, the lecturer clicks **"הורדת מפעיל הנוכחות למחשב"** (`GET /api/gateway/download`, Lecturer-only `403` for students) to download a **self-contained, zero-dependency** `SmartClass_Hotspot.bat` (`app/hotspot_launcher_builder.py` — pure Python 3 stdlib, requires no repo clone and no `pip install`, pre-configured with the live Render URL & HMAC secret), alongside an in-app **3-step non-technical Setup Guide** modal.
+3. The Lecturer turns on **Windows Mobile Hotspot** and double-clicks the downloaded activator (or `start_hotspot_gateway.bat` locally). The Render Lecturer Dashboard automatically detects it (`http://127.0.0.1:8765/status`), unlocks attendance opening, and projects a QR pointing to `http://192.168.137.1:8765/verify?...`.
+4. Students on the Lecturer's Hotspot scan the QR → the local activator verifies strict Hotspot subnets (`192.168.137.0/24` / `172.20.10.0/24` / `192.168.43.0/24`, rejecting campus/home Wi-Fi with `403`), issues a **single-use HMAC-SHA256 ticket** (120s TTL, nonce-protected against WhatsApp forwarding), and redirects straight to Render (`POST /api/attendance/redeem_hotspot_ticket`) to select their face/seat!
+5. When attendance finishes, the Lecturer clicks **"סגירת נוכחות וכיבוי המפעיל"** right in the Render browser tab → the local activator shuts down cleanly (`POST http://127.0.0.1:8765/shutdown`, loopback-only) while **Render stays online 24/7** for Discussion, Polls, Lecture Summaries & Homework!
 - **Configuration Env Vars:**
-  - `SMARTCLASS_SURFACE`: `dual` (default local laptop: Classroom `:8000` + Public `127.0.0.1:8001`), `gateway_cloud` (Option 3: Render 24/7 + Local Hotspot Gateway), `cloud` (Render 1-URL with cellular Hotspot IP pinning), `public` (attendance always 403), or `classroom`.
-  - `SMARTCLASS_GATEWAY_SECRET`: shared HMAC-SHA256 secret between Render and `start_hotspot_gateway.bat`.
+  - `SMARTCLASS_SURFACE`: `dual` (default local laptop: Classroom `:8000` + Public `127.0.0.1:8001`), `gateway_cloud` (Option 3: Render 24/7 + Local Hotspot Activator), `cloud` (Render 1-URL with cellular Hotspot IP pinning), `public` (attendance always 403), or `classroom`.
+  - `SMARTCLASS_GATEWAY_SECRET`: shared HMAC-SHA256 secret between Render and the downloaded/local Hotspot Activator.
   - `SMARTCLASS_DEMO_MODE=1` (default, lecturer passcode `1234`, DB `data/runtime/teaching_tool.db`) vs `SMARTCLASS_DEMO_MODE=0` (clean production mode, requires `LECTURER_PASSCODE`, disables `/api/attendance/simulate`, DB `data/runtime/teaching_tool_prod.db` or `SMARTCLASS_DB_PATH`; existing rows in the chosen DB file are preserved across restarts).
   - `SMARTCLASS_CLASSROOM_HOST` (`0.0.0.0`), `SMARTCLASS_CLASSROOM_PORT` (`8000`), `SMARTCLASS_PUBLIC_HOST` (`127.0.0.1`), `SMARTCLASS_PUBLIC_PORT` (`8001`), `SMARTCLASS_DISABLE_PUBLIC_LISTENER` (`0`).
   - Optional AI / GitHub env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN`.
 
-### 3. Run the Reproducible Automated Test Suite (70 Tests — To-Do #9)
+### 3. Run the Reproducible Automated Test Suite (71 Tests — To-Do #9)
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+---
+
+## 6. Known Field Limitations & Final Project Engineering Roadmap
+
+### Windows / Mobile Hotspot Concurrent Client Limit (30+ Student Classrooms)
+- **OS Hardware Limit:** While the application servers (Tornado + `ThreadingHTTPServer`) easily handle 30–100+ concurrent requests in milliseconds, **Windows 10/11 Mobile Hotspot enforces a built-in operating-system cap of 8 simultaneous Wi-Fi clients** (and smartphone hotspots typically allow 5–10 simultaneous clients). Therefore, in a classroom of 30+ students, all 30 phones cannot remain connected to a laptop's Windows Mobile Hotspot at the exact same second.
+- **Current Mitigation (Ex2 — Wave Check-In):** Because Option 3 redeems and binds the single-use `hotspot_ticket` to the student's server-side session on Render immediately upon scanning the QR (~3–5 seconds), students do **not** need to stay on the Hotspot while choosing their seat on the photo — they can disconnect immediately after verification to free a slot for the next wave of students (allowing 30 students to verify within ~1–2 minutes).
+- **Planned Engineering Solution (Final Project / מטלת הגמר):** A dedicated high-capacity classroom networking solution for **simultaneous 30–60+ student check-ins without wave queuing** (e.g., integrating a dedicated portable classroom Wi-Fi AP/router supporting 32–64+ concurrent clients or institutional classroom network verification) is planned and will be engineered in the **Final Project**.
