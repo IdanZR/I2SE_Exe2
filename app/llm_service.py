@@ -828,6 +828,7 @@ class LLMService:
 
         # Optional Gemini LLM qualitative review grounded strictly in the real files fetched
         if self.api_key and files_inspected and "Local Workspace Snapshot" not in engine_label:
+            self._last_gemini_error = ""
             llm_notes = self._call_gemini_for_repo_review(
                 canonical_url=canonical_url,
                 metrics=metrics,
@@ -842,7 +843,9 @@ class LLMService:
                 if llm_notes.get("improvements"):
                     improvements = [str(x) for x in llm_notes["improvements"]][:5]
             else:
-                final_engine = "GitHub REST API + Static AST Analyzer (Gemini unavailable — fallback)"
+                reason = getattr(self, "_last_gemini_error", "")
+                detail = f" ({reason})" if reason else ""
+                final_engine = f"GitHub REST API + Static AST Analyzer (Gemini unavailable — fallback{detail})"
 
         arch_notes = (
             f"Branch: {metrics['default_branch']} | Language: {metrics['language']} | "
@@ -1060,12 +1063,17 @@ class LLMService:
                 url,
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json"},
+                    "generationConfig": {
+                        "responseMimeType": "application/json",
+                        "thinkingConfig": {"thinkingBudget": 0},
+                    },
                 },
-                timeout=12,
+                timeout=25,
             )
             if resp.status_code == 200:
-                raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if raw_text.startswith("```"):
+                    raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE).strip()
                 parsed = json.loads(raw_text)
                 overview = str(parsed.get("overview", "")).strip()
                 if not overview:
@@ -1124,15 +1132,27 @@ class LLMService:
                 url,
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json"},
+                    "generationConfig": {
+                        "responseMimeType": "application/json",
+                        "thinkingConfig": {"thinkingBudget": 0},
+                    },
                 },
-                timeout=14,
+                timeout=25,
             )
             if resp.status_code == 200:
-                raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if raw_text.startswith("```"):
+                    raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.IGNORECASE).strip()
                 parsed = json.loads(raw_text)
                 if isinstance(parsed, dict) and parsed.get("summary"):
                     return parsed
-        except Exception:
-            pass
+                self._last_gemini_error = "invalid JSON payload"
+            else:
+                try:
+                    err_msg = resp.json().get("error", {}).get("message", "")[:90]
+                except Exception:
+                    err_msg = ""
+                self._last_gemini_error = f"HTTP {resp.status_code}" + (f": {err_msg}" if err_msg else "")
+        except Exception as exc:
+            self._last_gemini_error = type(exc).__name__
         return None
