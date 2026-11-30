@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=22" />
+    <link rel="stylesheet" href="/styles.css?v=23" />
 </head>
 <body>
     <!-- ====================================================================
@@ -274,6 +274,22 @@
                         בדוק אם הופעל
                     </button>
                     <button type="button" class="btn btn-ghost btn-sm" onclick="toggleGatewaySetupModal(false)">סגור</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Homework Deep Review Detail Modal (Top-Level Fixed Overlay — never trapped behind navbar!) -->
+        <div id="hwDetailModal" class="modal-backdrop hidden" onclick="if (event.target === this) closeHomeworkDetailModal()">
+            <div class="modal-dialog" style="max-width: 640px;">
+                <div class="modal-head">
+                    <h3 id="hwDetailTitle">פירוט סקירת עומק</h3>
+                    <button type="button" class="icon-close" onclick="closeHomeworkDetailModal()" aria-label="סגור">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <div id="hwDetailBody"></div>
+                <div class="modal-foot">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="closeHomeworkDetailModal()">סגור</button>
                 </div>
             </div>
         </div>
@@ -1143,26 +1159,10 @@
                     <!-- Mobile Clean Card List (Repo Name, Overall Score, Full Report) -->
                     <div id="homeworkMobileCards" class="hw-mobile-list"></div>
                 </div>
-
-                <!-- Homework Deep Review Detail Modal -->
-                <div id="hwDetailModal" class="modal-backdrop hidden">
-                    <div class="modal-dialog" style="max-width: 620px;">
-                        <div class="modal-head">
-                            <h3 id="hwDetailTitle">פירוט סקירת עומק</h3>
-                            <button class="icon-close" onclick="closeHomeworkDetailModal()" aria-label="סגור">
-                                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                            </button>
-                        </div>
-                        <div id="hwDetailBody"></div>
-                        <div class="modal-foot">
-                            <button class="btn btn-primary btn-sm" onclick="closeHomeworkDetailModal()">סגור</button>
-                        </div>
-                    </div>
-                </div>
             </section>
         </main>
     </div>
 
-    <script src="/app.js?v=22"></script>
+    <script src="/app.js?v=23"></script>
 </body>
 </html>
