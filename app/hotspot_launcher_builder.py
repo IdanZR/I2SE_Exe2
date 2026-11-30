@@ -35,7 +35,7 @@ from socketserver import ThreadingMixIn
 CLOUD_URL = __CLOUD_URL__
 GATEWAY_SECRET = __GATEWAY_SECRET__
 GATEWAY_PORT = __GATEWAY_PORT__
-TICKET_TTL_SECONDS = 300
+TICKET_TTL_SECONDS = 120
 
 STRICT_HOTSPOT_SUBNETS = [
     ipaddress.IPv4Network("192.168.137.0/24"),  # Windows Mobile Hotspot
@@ -204,76 +204,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
             target_base = req_target if (req_target and is_allowed_target(req_target)) else CLOUD_URL.rstrip("/")
             ticket = issue_ticket(sid, tok, client_ip)
             redir_qs = urllib.parse.urlencode({"session": sid, "token": tok, "hotspot_ticket": ticket})
-            final_url = f"{target_base}/?{redir_qs}"
-            health_url = f"{target_base}/healthz"
-
-            # Return an instant (<5ms) offline-capable verified page!
-            # Works BOTH when the Hotspot has internet (auto-redirects in <1s)
-            # AND when campus Wi-Fi causes "Connected without internet" (student disconnects from Hotspot & taps Continue!)
-            page_html = f"""<!DOCTYPE html>
-<html lang="he" dir="rtl"><head><meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>חיבור ל-Hotspot אומת בהצלחה</title>
-<style>
-  * {{ box-sizing: border-box; }}
-  body {{ font-family: system-ui, -apple-system, sans-serif; background: #F6F8FB; color: #11233C; margin: 0; padding: 20px; }}
-  .card {{ max-width: 460px; margin: 20px auto; background: #fff; border: 1px solid #d7e0ec; border-top: 5px solid #15803d; border-radius: 14px; padding: 24px 20px; box-shadow: 0 8px 24px rgba(17,35,60,0.08); }}
-  .badge {{ display: inline-block; background: #dcfce7; color: #166534; font-weight: 700; font-size: 13.5px; padding: 5px 12px; border-radius: 999px; margin-bottom: 12px; }}
-  h1 {{ font-size: 22px; margin: 0 0 10px; color: #11233C; }}
-  p {{ font-size: 15.5px; line-height: 1.6; margin: 0 0 14px; color: #334155; }}
-  .cta {{ display: block; width: 100%; text-align: center; background: #1E4FAB; color: #fff; text-decoration: none; font-weight: 700; font-size: 17px; padding: 14px 18px; border-radius: 10px; margin: 16px 0 12px; }}
-  .cta:active {{ background: #163b82; }}
-  .hint {{ background: #fff8e1; border-right: 4px solid #d97706; border-radius: 8px; padding: 12px 14px; font-size: 14.5px; line-height: 1.55; color: #11233C; }}
-  .status {{ font-size: 13.5px; color: #475569; text-align: center; margin-top: 10px; }}
-  code {{ background: #f1f5f9; padding: 2px 6px; border-radius: 4px; direction: ltr; display: inline-block; }}
-</style></head><body>
-  <div class="card">
-    <span class="badge">✓ חיבור ל־Hotspot המרצה אומת ({client_ip})</span>
-    <h1>אומתת בהצלחה בכיתה!</h1>
-    <p>אישור הנוכחות החד־פעמי שלך הונפק ונשמר בדף זה (תקף ל־5 דקות).</p>
-    <a id="continueBtn" class="cta" href="{final_url}">המשך לפורטל ולבחירת מושב</a>
-    <div class="hint">
-      <strong>הטלפון מציג "מחובר ללא אינטרנט"?</strong><br/>
-      1. <strong>התנתק עכשיו מה־Hotspot</strong> (כבה Wi‑Fi או חזור ל־Wi‑Fi רגיל / סלולר) — זה גם מפנה מקום לסטודנט הבא.<br/>
-      2. לחץ על הכפתור הכחול <strong>"המשך לפורטל ולבחירת מושב"</strong> למעלה!
-    </div>
-    <div id="autoStatus" class="status">בודק אם יש אינטרנט ישיר דרך ה־Hotspot...</div>
-  </div>
-  <script>
-    (function() {{
-      var target = {json.dumps(final_url)};
-      var statusEl = document.getElementById("autoStatus");
-      var done = false;
-      var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      var timer = setTimeout(function() {{
-        if (done) return;
-        done = true;
-        if (ctrl) ctrl.abort();
-        statusEl.textContent = "אין אינטרנט ישיר ב-Hotspot — התנתק ממנו עכשיו (חזור לסלולר/Wi-Fi) ולחץ על הכפתור הכחול למעלה.";
-      }}, 2200);
-      fetch({json.dumps(health_url)}, {{ mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined }})
-        .then(function() {{
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          statusEl.textContent = "יש אינטרנט — מעביר אותך אוטומטית לפורטל...";
-          window.location.href = target;
-        }})
-        .catch(function() {{
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          statusEl.textContent = "אין אינטרנט ישיר ב-Hotspot — התנתק ממנו עכשיו (חזור לסלולר/Wi-Fi) ולחץ על הכפתור הכחול למעלה.";
-        }});
-    }})();
-  </script>
-</body></html>""".encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(page_html)))
+            self.send_response(302)
+            self.send_header("Location", f"{target_base}/?{redir_qs}")
             self.end_headers()
-            self.wfile.write(page_html)
             return
 
         self._send_json({"ok": False, "error": "Not found"}, status=404)
