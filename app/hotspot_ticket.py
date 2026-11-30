@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional
 
 
 DEFAULT_GATEWAY_SECRET = "smartclass-ariel-hotspot-2026"
-DEFAULT_TICKET_TTL_SECONDS = 120
+DEFAULT_TICKET_TTL_SECONDS = 300
 
 
 class HotspotTicketError(PermissionError):
