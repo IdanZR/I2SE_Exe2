@@ -840,10 +840,44 @@ function renderAttendance(att) {
 
     const tbody = document.getElementById("attendanceTableBody");
     tbody.innerHTML = "";
-    rosterList.forEach((st) => {
+
+    const searchInput = document.getElementById("rosterSearchInput");
+    const statusFilterEl = document.getElementById("rosterStatusFilter");
+    const countNote = document.getElementById("rosterFilteredCount");
+    const qStr = (searchInput ? searchInput.value : "").trim().toLowerCase();
+    const statusMode = statusFilterEl ? statusFilterEl.value : "all";
+
+    const filteredRoster = rosterList.filter((st) => {
+        const chk = checkedInMap[st.student_id];
+        const owners = chk && chk.claimed_box_id ? boxClaims[chk.claimed_box_id] || [] : [];
+        const isCollision = Boolean(chk && owners.length > 1);
+        const isPresent = Boolean(chk && !isCollision);
+
+        if (statusMode === "present" && !isPresent) return false;
+        if (statusMode === "missing" && chk) return false;
+        if (statusMode === "collision" && !isCollision) return false;
+        if (statusMode === "no_email" && (st.email || "").trim()) return false;
+
+        if (qStr) {
+            const hay = `${st.student_id || ""} ${st.name || ""} ${st.email || ""} ${st.group || ""}`.toLowerCase();
+            if (!hay.includes(qStr)) return false;
+        }
+        return true;
+    });
+
+    if (countNote) {
+        countNote.textContent =
+            filteredRoster.length === rosterList.length
+                ? `מציג ${rosterList.length} סטודנטים`
+                : `מציג ${filteredRoster.length} מתוך ${rosterList.length} סטודנטים`;
+    }
+
+    filteredRoster.forEach((st) => {
         const chk = checkedInMap[st.student_id];
         const safeId = String(st.student_id || "").replace(/'/g, "\\'");
         const safeName = String(st.name || "").replace(/'/g, "\\'");
+        const safeEmail = String(st.email || "").replace(/'/g, "\\'");
+        const safeGroup = String(st.group || "Main").replace(/'/g, "\\'");
         const tr = document.createElement("tr");
         let statusHtml = `<span class="tag tag-amber">טרם דיווח</span>`;
         let boxText = "-";
@@ -860,20 +894,26 @@ function renderAttendance(att) {
             boxText = chk.claimed_box_id ? `#${chk.claimed_box_id}` : "-";
             ipText = `<code>${chk.client_ip}</code>`;
             actionBtns = `
+                <button type="button" class="btn-table" onclick="editRosterStudentEmail('${safeId}', '${safeName}', '${safeEmail}', '${safeGroup}')">עדכון מייל</button>
                 <button type="button" class="btn-table danger" onclick="revokeStudentCheckIn('${safeId}', '${safeName}')">ביטול דיווח</button>
                 <button type="button" class="btn-table" onclick="removeRosterStudent('${safeId}', '${safeName}')">הסר</button>
             `;
         } else {
             actionBtns = `
+                <button type="button" class="btn-table" onclick="editRosterStudentEmail('${safeId}', '${safeName}', '${safeEmail}', '${safeGroup}')">עדכון מייל</button>
                 <button type="button" class="btn-table" onclick="manualMarkStudent('${safeId}', '${safeName}')">סימון ידני</button>
                 <button type="button" class="btn-table danger" onclick="removeRosterStudent('${safeId}', '${safeName}')">הסר</button>
             `;
         }
 
+        const emailHtml = st.email
+            ? `<span>${st.email}</span>`
+            : `<span class="tag tag-amber">חסר דוא"ל</span>`;
+
         tr.innerHTML = `
             <td>${st.student_id}</td>
             <td><strong>${st.name}</strong></td>
-            <td class="dir-ltr">${st.email || "-"}</td>
+            <td class="dir-ltr">${emailHtml}</td>
             <td>${st.group}</td>
             <td>${statusHtml}</td>
             <td>${boxText}</td>
@@ -882,6 +922,43 @@ function renderAttendance(att) {
         `;
         tbody.appendChild(tr);
     });
+}
+
+function onRosterFilterChange() {
+    if (currentAppState && currentAppState.attendance) {
+        renderAttendance(currentAppState.attendance);
+    }
+}
+
+async function editRosterStudentEmail(studentId, studentName, currentEmail, currentGroup) {
+    const nextEmail = prompt(
+        `הזן כתובת דוא"ל אקדמית עבור "${studentName}" (${studentId}):`,
+        currentEmail || ""
+    );
+    if (nextEmail === null) return;
+    const cleanEmail = nextEmail.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes("@") || !cleanEmail.split("@")[1].includes(".")) {
+        showToast('יש להזין כתובת דוא"ל תקינה (לדוגמה: student@ariel.ac.il).', "error");
+        return;
+    }
+    const res = await fetch("/api/roster/add", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({
+            student_id: studentId,
+            name: studentName,
+            email: cleanEmail,
+            group: currentGroup || "Main",
+        }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+        currentAppState.attendance = data.attendance;
+        renderAttendance(data.attendance);
+        showToast(`כתובת הדוא"ל של ${studentName} עודכנה ל-${cleanEmail}.`);
+    } else {
+        showToast(data.error || 'שגיאה בעדכון הדוא"ל.', "error");
+    }
 }
 
 function renderRowFilterAndSeatDropdown(boxes) {
@@ -1303,23 +1380,48 @@ async function uploadCustomRosterCSV(event) {
     event.target.value = "";
 }
 
-async function addDynamicStudent() {
+async function addDynamicStudent(event) {
+    if (event) event.preventDefault();
     const nameInput = document.getElementById("newStudentName");
+    const emailInput = document.getElementById("newStudentEmail");
+    const idInput = document.getElementById("newStudentId");
     const groupInput = document.getElementById("newStudentGroup");
-    const name = nameInput.value.trim();
-    if (!name) return;
+
+    const name = (nameInput ? nameInput.value : "").trim();
+    const email = (emailInput ? emailInput.value : "").trim().toLowerCase();
+    const studentId = (idInput ? idInput.value : "").trim();
+    const group = (groupInput ? groupInput.value : "").trim() || "Main";
+
+    if (!name) {
+        showToast("יש להזין שם מלא של הסטודנט.", "error");
+        return;
+    }
+    if (!email || !email.includes("@") || !email.split("@")[1].includes(".")) {
+        showToast('יש להזין כתובת דוא"ל תקינה (לדוגמה: student@ariel.ac.il).', "error");
+        return;
+    }
+
     const res = await fetch("/api/roster/add", {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ name, group: groupInput.value.trim() || "Main" }),
+        body: JSON.stringify({
+            name,
+            email,
+            student_id: studentId,
+            group,
+        }),
     });
     const data = await res.json();
     if (data.ok) {
-        nameInput.value = "";
-        groupInput.value = "";
+        if (nameInput) nameInput.value = "";
+        if (emailInput) emailInput.value = "";
+        if (idInput) idInput.value = "";
+        if (groupInput) groupInput.value = "";
         currentAppState.attendance = data.attendance;
         renderAttendance(data.attendance);
-        showToast(`הסטודנט/ית "${name}" נוסף/ה לרשימה.`);
+        showToast(`הסטודנט/ית "${name}" (${email}) נוסף/ה לרשימה.`);
+    } else {
+        showToast(data.error || "שגיאה בהוספת סטודנט לרשימה.", "error");
     }
 }
 

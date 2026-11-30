@@ -241,6 +241,18 @@ class RosterService:
         rows = self.parse_xlsx_rows(xlsx_bytes)
         return self._load_from_rows(rows, course_name=course_name)
 
+    @staticmethod
+    def _validate_email(raw_email: str) -> str:
+        clean_email = (raw_email or "").strip().lower()
+        if not clean_email:
+            return ""
+        if " " in clean_email or "@" not in clean_email:
+            raise ValueError('כתובת הדוא"ל אינה תקינה (לדוגמה: student@ariel.ac.il).')
+        local_part, _, domain_part = clean_email.partition("@")
+        if not local_part or "." not in domain_part or domain_part.startswith(".") or domain_part.endswith("."):
+            raise ValueError('כתובת הדוא"ל אינה תקינה (לדוגמה: student@ariel.ac.il).')
+        return clean_email
+
     def add_student(
         self,
         name: str,
@@ -248,18 +260,27 @@ class RosterService:
         group: str = "Main",
         email: str = "",
     ) -> StudentRecord:
-        """Dynamically add or update a single student keyed by unique student_id."""
+        """Dynamically add or update a single student keyed by unique student_id with email validation."""
         clean_name = (name or "").strip()
         if not clean_name:
-            raise ValueError("Student name cannot be empty.")
+            raise ValueError("שם הסטודנט אינו יכול להיות ריק.")
+        clean_email = self._validate_email(email)
         clean_id = (student_id or "").strip()
         if not clean_id:
             clean_id = self._next_student_id()
+
+        if clean_email:
+            for existing in self._students.values():
+                if existing.student_id != clean_id and existing.email and existing.email.strip().lower() == clean_email:
+                    raise ValueError(
+                        f'כתובת הדוא"ל {clean_email} כבר משויכת לסטודנט/ית "{existing.name}" ({existing.student_id}).'
+                    )
+
         record = StudentRecord(
             student_id=clean_id,
             name=clean_name,
-            group=group or "Main",
-            email=(email or "").strip(),
+            group=(group or "").strip() or "Main",
+            email=clean_email,
         )
         self._students[clean_id] = record
         return record

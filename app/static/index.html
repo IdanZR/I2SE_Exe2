@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/styles.css?v=20" />
+    <link rel="stylesheet" href="/styles.css?v=21" />
 </head>
 <body>
     <!-- ====================================================================
@@ -492,10 +492,46 @@
                             </div>
                         </div>
 
-                        <div class="inline-bar">
-                            <input id="newStudentName" type="text" placeholder="הוספת סטודנט חדש (שם מלא)" class="input input-sm w-220" />
-                            <input id="newStudentGroup" type="text" placeholder="קבוצה" class="input input-sm w-120" />
-                            <button class="btn btn-secondary btn-sm" onclick="addDynamicStudent()">הוספה לרשימה</button>
+                        <!-- Structured Student Add Form (Name + Required Email + Optional ID + Group) -->
+                        <form class="roster-add-panel" onsubmit="addDynamicStudent(event)">
+                            <div class="roster-add-head">
+                                <strong>הוספת סטודנט לרשימת הקורס</strong>
+                                <span class="roster-add-hint">הדוא"ל משמש לאימות זהות הסטודנט בעת הכניסה ודיווח הנוכחות</span>
+                            </div>
+                            <div class="roster-add-grid">
+                                <div class="roster-field">
+                                    <label for="newStudentName">שם מלא *</label>
+                                    <input id="newStudentName" type="text" placeholder="לדוגמה: דניאל לוי" required class="input input-sm" />
+                                </div>
+                                <div class="roster-field">
+                                    <label for="newStudentEmail">דוא"ל אקדמי *</label>
+                                    <input id="newStudentEmail" type="email" placeholder="student@ariel.ac.il" required class="input input-sm dir-ltr" />
+                                </div>
+                                <div class="roster-field">
+                                    <label for="newStudentId">מזהה / ת.ז. (אופציונלי)</label>
+                                    <input id="newStudentId" type="text" placeholder="אוטומטי אם ריק" class="input input-sm dir-ltr" />
+                                </div>
+                                <div class="roster-field">
+                                    <label for="newStudentGroup">קבוצה</label>
+                                    <input id="newStudentGroup" type="text" placeholder="Main / A" class="input input-sm" />
+                                </div>
+                                <div class="roster-field roster-field-btn">
+                                    <button type="submit" class="btn btn-primary btn-sm btn-full">+ הוספה לרשימה</button>
+                                </div>
+                            </div>
+                        </form>
+
+                        <!-- Roster Search & Status Filter -->
+                        <div class="roster-filter-bar">
+                            <input id="rosterSearchInput" type="search" placeholder="חיפוש סטודנט לפי שם, דוא&quot;ל או מזהה..." class="input input-sm roster-search-input" oninput="onRosterFilterChange()" />
+                            <select id="rosterStatusFilter" class="input input-sm roster-status-select" onchange="onRosterFilterChange()" aria-label="סינון לפי סטטוס נוכחות">
+                                <option value="all">כל הסטודנטים</option>
+                                <option value="present">נוכחים מאומתים</option>
+                                <option value="missing">טרם דיווחו</option>
+                                <option value="collision">התנגשויות מושב</option>
+                                <option value="no_email">חסרי דוא"ל</option>
+                            </select>
+                            <span id="rosterFilteredCount" class="roster-count-note"></span>
                         </div>
 
                         <div class="table-shell">
@@ -1107,6 +1143,6 @@
         </main>
     </div>
 
-    <script src="/app.js?v=20"></script>
+    <script src="/app.js?v=21"></script>
 </body>
 </html>

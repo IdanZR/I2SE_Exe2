@@ -82,6 +82,25 @@ class TestRosterAndAttendance(unittest.TestCase):
         report = self.attendance.cross_validate()
         self.assertEqual(report.unverified_ip_attempts, 1)
 
+    def test_roster_add_validates_email_blocks_duplicates_and_updates_existing_student(self) -> None:
+        # Invalid email rejected
+        with self.assertRaises(ValueError):
+            self.roster.add_student(name="דניאל לוי", email="not-an-email")
+
+        # Valid email normalized to lowercase & stored
+        rec = self.roster.add_student(name="דניאל לוי", student_id="30555", group="A", email="Daniel.Levi@Ariel.ac.il")
+        self.assertEqual(rec.email, "daniel.levi@ariel.ac.il")
+        self.assertEqual(rec.student_id, "30555")
+
+        # Duplicate email for a DIFFERENT student_id rejected
+        with self.assertRaises(ValueError):
+            self.roster.add_student(name="סטודנט אחר", student_id="30999", email="daniel.levi@ariel.ac.il")
+
+        # Updating email for the SAME student_id succeeds cleanly
+        updated = self.roster.add_student(name="דניאל לוי", student_id="30555", group="B", email="daniel.new@ariel.ac.il")
+        self.assertEqual(updated.email, "daniel.new@ariel.ac.il")
+        self.assertEqual(updated.group, "B")
+
 
 if __name__ == "__main__":
     unittest.main()
