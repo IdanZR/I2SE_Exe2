@@ -2,6 +2,9 @@
 
 An end-to-end, mobile-first, **KISS (Keep It Simple, Stupid)** web application and LLM-ready toolkit designed for university classroom teaching and remote student learning.
 
+> **Live 24/7 Web App:** **[https://ariel-smartclass.onrender.com/](https://ariel-smartclass.onrender.com/)**  
+> *(No installation required for students or lecturers. Demo lecturer passcode: `1234`, or use the in-app **"כניסה להדגמה"** quick-login links. Note: Render's free tier may take ~30–50 seconds to wake up on the first visit after inactivity.)*
+
 ---
 
 ## 1. Problem Definition
@@ -71,12 +74,37 @@ This project implements a unified, lightweight **Tornado** web application (`app
 
 ---
 
-## 5. Quickstart: Installing, Running & Verifying
+## 5. Quickstart: Accessing the Live App, Classroom Operation & Local Verification
 
-### Prerequisites
+### Option 1 (Primary — Recommended): Direct Access via the Live 24/7 Cloud App
+
+Everyone (students at home or in class, and lecturers) accesses the live deployed site directly — **no installation, no `git clone`, and no local server required**:
+
+- **Live URL:** **[https://ariel-smartclass.onrender.com/](https://ariel-smartclass.onrender.com/)**
+- **Demo Access:** Lecturer passcode `1234` (or click **"כניסה להדגמה"** on the login screen for 1-click Lecturer / Student demo login).
+- *(Note: Because the app runs on Render's free tier, the very first request after an idle period may show "Application loading" for ~30–50 seconds while the server wakes up.)*
+
+#### How to Use It (Zero-Code Flow)
+1. **Remote & 24/7 Features (Discussion, Polls, Lecture Summaries & GitHub Homework Review):**
+   - Students and lecturers simply open **[https://ariel-smartclass.onrender.com/](https://ariel-smartclass.onrender.com/)** from any phone or computer (home, campus Wi-Fi, or cellular data). All non-attendance features work 24/7.
+2. **In-Class Hotspot-Verified Attendance (Lecturer — 3 Simple Steps):**
+   - **Step 1:** Log in as Lecturer at **[https://ariel-smartclass.onrender.com/](https://ariel-smartclass.onrender.com/)**. While the local Hotspot Activator is offline, **"פתיחת רישום נוכחות"** and **"תצוגת הקרנה (QR)"** stay **automatically locked** so attendance cannot be opened without physical classroom Hotspot verification.
+   - **Step 2:** Turn on **Windows Mobile Hotspot** on the classroom laptop, click **"הורדת מפעיל הנוכחות למחשב"** inside the Lecturer Dashboard (`GET /api/gateway/download`, Lecturer-only `403` for students) to download `SmartClass_Hotspot.bat` (self-contained, pure Python 3 stdlib — requires **no repo clone** and **no `pip install`**, pre-configured with the live Render URL & HMAC secret), and double-click it (following the in-app 3-step Setup Guide).
+     - *(One-time Windows note: allow inbound TCP port `8765` when Windows Firewall prompts — or via PowerShell Admin: `New-NetFirewallRule -DisplayName "SmartClass Hotspot 8765" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Any`.)*
+   - **Step 3:** The Render dashboard automatically detects the local activator (`http://127.0.0.1:8765/status`), unlocks attendance opening, and projects a QR pointing to `http://192.168.137.1:8765/verify?...`. Students connected to the Lecturer's Hotspot scan the QR → the local activator verifies strict Hotspot subnets (`192.168.137.0/24` / `172.20.10.0/24` / `192.168.43.0/24`, rejecting campus/home Wi-Fi `10.x.x.x` / `192.168.1.x` with `403`), issues a **single-use HMAC-SHA256 ticket** (120s TTL, nonce-protected against WhatsApp forwarding), and redirects straight to Render (`POST /api/attendance/redeem_hotspot_ticket`) to select their face/seat.
+3. **Finishing Attendance:**
+   - Click **"סגירת נוכחות וכיבוי המפעיל"** right in the Render browser tab → the local activator shuts down cleanly (`POST http://127.0.0.1:8765/shutdown`, loopback-only) while **[https://ariel-smartclass.onrender.com/](https://ariel-smartclass.onrender.com/)** stays online 24/7 for everything else.
+
+---
+
+### Option 2 (For Developers / Graders): Local Installation, Automated Tests & Self-Hosting
+
+You only need the steps below if you want to run the **73 automated tests** locally, inspect/develop the code on your own machine, or deploy your own Render instance.
+
+#### Prerequisites
 - **Python 3.10+** (tested on Python 3.12) and `pip`.
 
-### 1. Clone & Install Dependencies
+#### 1. Clone & Install Dependencies
 ```powershell
 git clone https://github.com/IdanZR/I2SE_Exe2.git
 cd I2SE_Exe2
@@ -89,48 +117,31 @@ pip install -r requirements.txt
 ```
 *(No external native build tools or API keys are required to install and run all 73 tests or the local server; `opencv-python-headless` and the 227 KB YuNet ONNX model are included offline.)*
 
-### 2. Launch Locally (Option A — Dual-Surface Listeners — To-Do #10 & #11)
+#### 2. Run the Reproducible Automated Test Suite (73 Tests — To-Do #9)
+```powershell
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+#### 3. Optional: Run Locally on Your Own Machine (Development / Offline Demo)
 ```powershell
 python -m app.main
 ```
-Open **`http://127.0.0.1:8000`** in your browser (demo lecturer passcode: `1234`, or use the collapsible **"כניסה להדגמה"** quick-login links).
-A single Tornado process starts **two listeners sharing the same `ApplicationContext` and SQLite database**:
+Open **`http://127.0.0.1:8000`** in your browser (demo lecturer passcode: `1234`).
+In local `dual` mode, a single Tornado process starts **two listeners sharing the same `ApplicationContext` and SQLite database**:
 
 | Entrypoint | Default Address | Available Features | Security Boundary |
 | :--- | :--- | :--- | :--- |
 | **Classroom / Hotspot** | `http://192.168.137.1:8000` (local lecturer: `http://127.0.0.1:8000`) | Attendance check-in, seat selection on photo, Lecturer Attendance & QR, plus Discussion, Polls, Summaries & Homework | Enforces Hotspot LAN IP (`NetworkGuard`), roster membership, and active QR `session_id` + `session_token` |
-| **Public / Remote (Tunnel)** | `http://127.0.0.1:8001` (loopback only, exposed via Cloudflare Tunnel) | Live Discussion, Live Polls, Lecture Summaries & GitHub Homework Review | Server-side **`403 Forbidden`** on all `/api/attendance/*` and `/api/roster/*` routes; `/api/state` strips classroom photo, QR, token & roster PII and forces `is_classroom_network=false` even though `cloudflared` connects from `127.0.0.1` |
+| **Public / Remote (Optional Tunnel)** | `http://127.0.0.1:8001` (loopback only) | Live Discussion, Live Polls, Lecture Summaries & GitHub Homework Review | Server-side **`403 Forbidden`** on all `/api/attendance/*` and `/api/roster/*` routes; `/api/state` strips classroom photo, QR, token & roster PII and forces `is_classroom_network=false` |
 
-#### Exposing the Public Entrypoint over HTTPS (Cloudflare Tunnel)
-Point Cloudflare Tunnel **only** to the public listener (`127.0.0.1:8001`), never to `:8000`:
-```powershell
-# Quick temporary HTTPS URL for live classroom demo:
-cloudflared tunnel --url http://127.0.0.1:8001
-```
-- **Live Acceptance Check:**
-  1. On a phone over cellular data, open the Cloudflare HTTPS URL → vote in an active poll and confirm the Attendance tab blocks check-in with instructions to connect to the classroom Hotspot and scan the QR.
-  2. On a phone connected to the classroom Hotspot, scan the QR (`http://192.168.137.1:8000/...`) → select a seat and confirm the check-in appears immediately in the lecturer view.
+*(Note: Running locally does **not** provide 24/7 remote internet access on its own — exposing `:8001` remotely requires an active tunnel such as `cloudflared tunnel --url http://127.0.0.1:8001` and only stays up while your computer is running. For permanent 24/7 access, use the live Render deployment in **Option 1**, or deploy your own copy via [`render.yaml`](render.yaml) on [render.com](https://render.com) → **New + → Blueprint → `IdanZR/I2SE_Exe2` → Apply**.)*
 
-#### Option B — 24/7 Render Cloud Portal + Standalone Local Hotspot Activator (Recommended Production Architecture!)
-Keeps the portal and central SQLite database online **24/7 on Render** while enforcing **strict Mobile Hotspot-only attendance** (blocking campus/home Wi-Fi `10.x.x.x` / `192.168.1.x` even when Windows Mobile Hotspot shares campus Wi-Fi!):
-1. Deploy [`render.yaml`](render.yaml) on [render.com](https://render.com) (**New + → Blueprint → `IdanZR/I2SE_Exe2` → Apply**). Render runs in **`SMARTCLASS_SURFACE=gateway_cloud`** mode (`GET /healthz`).
-2. **Zero-Code Lecturer Onboarding inside the Web UI:**
-   - While the local Hotspot Activator is offline, **"פתיחת רישום נוכחות"** and **"תצוגת הקרנה (QR)"** stay **automatically locked** so attendance cannot be opened without Hotspot verification.
-   - Inside the Lecturer Dashboard, the lecturer clicks **"הורדת מפעיל הנוכחות למחשב"** (`GET /api/gateway/download`, Lecturer-only `403` for students) to download a **self-contained, zero-dependency** `SmartClass_Hotspot.bat` (`app/hotspot_launcher_builder.py` — pure Python 3 stdlib, requires no repo clone and no `pip install`, pre-configured with the live Render URL & HMAC secret), alongside an in-app **3-step non-technical Setup Guide** modal.
-3. The Lecturer turns on **Windows Mobile Hotspot** and double-clicks the downloaded activator (or `start_hotspot_gateway.bat` locally). *(One-time Windows note: allow inbound TCP port `8765` when Windows Firewall prompts — or via PowerShell Admin: `New-NetFirewallRule -DisplayName "SmartClass Hotspot 8765" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Any`.)* The Render Lecturer Dashboard automatically detects it (`http://127.0.0.1:8765/status`), unlocks attendance opening, and projects a QR pointing to `http://192.168.137.1:8765/verify?...`.
-4. Students on the Lecturer's Hotspot scan the QR → the local activator verifies strict Hotspot subnets (`192.168.137.0/24` / `172.20.10.0/24` / `192.168.43.0/24`, rejecting campus/home Wi-Fi with `403`), issues a **single-use HMAC-SHA256 ticket** (120s TTL, nonce-protected against WhatsApp forwarding), and redirects straight to Render (`POST /api/attendance/redeem_hotspot_ticket`) to select their face/seat!
-5. When attendance finishes, the Lecturer clicks **"סגירת נוכחות וכיבוי המפעיל"** right in the Render browser tab → the local activator shuts down cleanly (`POST http://127.0.0.1:8765/shutdown`, loopback-only) while **Render stays online 24/7** for Discussion, Polls, Lecture Summaries & Homework!
-- **Configuration Env Vars:**
-  - `SMARTCLASS_SURFACE`: `dual` (default local laptop: Classroom `:8000` + Public `127.0.0.1:8001`), `gateway_cloud` (Option 3: Render 24/7 + Local Hotspot Activator), `cloud` (Render 1-URL with cellular Hotspot IP pinning), `public` (attendance always 403), or `classroom`.
-  - `SMARTCLASS_GATEWAY_SECRET`: shared HMAC-SHA256 secret between Render and the downloaded/local Hotspot Activator.
-  - `SMARTCLASS_DEMO_MODE=1` (default, lecturer passcode `1234`, DB `data/runtime/teaching_tool.db`) vs `SMARTCLASS_DEMO_MODE=0` (clean production mode, requires `LECTURER_PASSCODE`, disables `/api/attendance/simulate`, DB `data/runtime/teaching_tool_prod.db` or `SMARTCLASS_DB_PATH`; existing rows in the chosen DB file are preserved across restarts).
-  - `SMARTCLASS_CLASSROOM_HOST` (`0.0.0.0`), `SMARTCLASS_CLASSROOM_PORT` (`8000`), `SMARTCLASS_PUBLIC_HOST` (`127.0.0.1`), `SMARTCLASS_PUBLIC_PORT` (`8001`), `SMARTCLASS_DISABLE_PUBLIC_LISTENER` (`0`).
-  - Optional AI / GitHub env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN` (can also be configured live by the Lecturer inside the Homework tab via `POST /api/ai/config`).
-
-### 3. Run the Reproducible Automated Test Suite (73 Tests — To-Do #9)
-```powershell
-python -m unittest discover -s tests -p "test_*.py" -v
-```
+#### Configuration Environment Variables
+- `SMARTCLASS_SURFACE`: `gateway_cloud` (production 24/7 Render + Local Hotspot Activator, configured in [`render.yaml`](render.yaml)), `dual` (default local laptop: Classroom `:8000` + Public `127.0.0.1:8001`), `cloud` (Render 1-URL with cellular Hotspot IP pinning), `public` (attendance always `403`), or `classroom`.
+- `SMARTCLASS_GATEWAY_SECRET`: shared HMAC-SHA256 secret between Render and the downloaded/local Hotspot Activator.
+- `SMARTCLASS_DEMO_MODE=1` (default, lecturer passcode `1234`, DB `data/runtime/teaching_tool.db`) vs `SMARTCLASS_DEMO_MODE=0` (clean production mode, requires `LECTURER_PASSCODE`, disables `/api/attendance/simulate`, DB `data/runtime/teaching_tool_prod.db` or `SMARTCLASS_DB_PATH`; existing rows in the chosen DB file are preserved across restarts).
+- `SMARTCLASS_CLASSROOM_HOST` (`0.0.0.0`), `SMARTCLASS_CLASSROOM_PORT` (`8000`), `SMARTCLASS_PUBLIC_HOST` (`127.0.0.1`), `SMARTCLASS_PUBLIC_PORT` (`8001`), `SMARTCLASS_DISABLE_PUBLIC_LISTENER` (`0`).
+- Optional AI / GitHub env vars: `GEMINI_API_KEY`, `GITHUB_TOKEN` (can also be configured live by the Lecturer inside the Homework tab via `POST /api/ai/config`).
 
 ---
 
