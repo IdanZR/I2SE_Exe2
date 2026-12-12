@@ -114,6 +114,43 @@ class TestHeadcountService(unittest.TestCase):
         )
         self.assertNotIn("100%", state["validation"]["status"])
 
+    def test_exif_rotated_smartphone_photo_is_normalized_upright_with_matching_boxes(self) -> None:
+        """
+        Simulate a smartphone photo stored sideways with EXIF Orientation=6 (90 deg CW):
+        normalize_photo() and detect_and_annotate() must transpose pixels upright so
+        YuNet detects the same real faces and boxes match the upright pixel dimensions.
+        """
+        photo_path = self.data_dir / "classroom_photo.jpg"
+        upright = Image.open(photo_path).convert("RGB").resize((1200, 900))
+        expected_count, expected_boxes, _ = self.service.detect_and_annotate(self._to_jpeg(upright))
+        self.assertGreater(expected_count, 10)
+
+        # Rotate raw pixels 90 deg CCW (stored sideways as 900x1200) and tag EXIF Orientation=6 (Rotate 90 CW)
+        sideways = upright.rotate(90, expand=True)
+        self.assertEqual(sideways.size, (900, 1200))
+        exif = sideways.getexif()
+        exif[0x0112] = 6  # Orientation: Rotate 90 CW
+        buf = io.BytesIO()
+        sideways.save(buf, format="JPEG", quality=92, exif=exif)
+        exif_bytes = buf.getvalue()
+
+        norm_bytes, nw, nh = self.service.normalize_photo(exif_bytes)
+        self.assertEqual((nw, nh), (1200, 900))
+
+        # Normalized JPEG must be physically upright with no conflicting EXIF orientation tag
+        norm_img = Image.open(io.BytesIO(norm_bytes))
+        self.assertEqual(norm_img.size, (1200, 900))
+        self.assertNotEqual(norm_img.getexif().get(0x0112), 6)
+
+        rot_count, rot_boxes, _ = self.service.detect_and_annotate(exif_bytes)
+        self.assertGreaterEqual(rot_count, expected_count - 2)
+        self.assertLessEqual(rot_count, expected_count + 2)
+        for b in rot_boxes:
+            self.assertGreaterEqual(b.x1, 0)
+            self.assertGreaterEqual(b.y1, 0)
+            self.assertLess(b.x2, nw)
+            self.assertLess(b.y2, nh)
+
 
 if __name__ == "__main__":
     unittest.main()

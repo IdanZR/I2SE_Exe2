@@ -117,13 +117,16 @@ class ApplicationContext:
         photo_path = DATA_DIR / "classroom_photo.jpg"
         if self.load_demo_photo and photo_path.exists():
             raw_bytes = photo_path.read_bytes()
-            self.latest_raw_photo_bytes = raw_bytes
-            count, boxes, _ = self.headcount_service.detect_and_annotate(raw_bytes)
+            norm_bytes, img_w, img_h = self.headcount_service.normalize_photo(raw_bytes)
+            self.latest_raw_photo_bytes = norm_bytes
+            count, boxes, _ = self.headcount_service.detect_and_annotate(norm_bytes)
             self.attendance_service.record_photo_headcount(
                 count=count,
                 boxes=boxes,
                 annotated_b64="",
                 auto_open=initial_open,
+                photo_width=img_w,
+                photo_height=img_h,
             )
 
 
@@ -705,7 +708,7 @@ class AttendancePhotoImageHandler(BaseAPIHandler):
             self.write_json({"ok": False, "error": "טרם הועלתה תמונת כיתה."}, status=404)
             return
 
-        etag = f'"photo-v{self.ctx.attendance_service.photo_version}"'
+        etag = f'"photo-{self.ctx.attendance_service.session_id}-v{self.ctx.attendance_service.photo_version}"'
         if self.request.headers.get("If-None-Match") == etag:
             self.set_status(304)
             self.finish()
@@ -913,9 +916,14 @@ class AttendancePhotoHandler(BaseAPIHandler):
                     )
                     return
 
-            # Run OpenCV YuNet multi-scale inference off the Tornado event loop
-            count, boxes, _ = await self.ctx.run_blocking(
-                self.ctx.headcount_service.detect_and_annotate, image_bytes
+            # Normalize EXIF orientation & run OpenCV YuNet multi-scale inference off the Tornado event loop
+            def _normalize_and_detect(raw: bytes):
+                norm_bytes, img_w, img_h = self.ctx.headcount_service.normalize_photo(raw)
+                cnt, det_boxes, _ = self.ctx.headcount_service.detect_and_annotate(norm_bytes)
+                return norm_bytes, img_w, img_h, cnt, det_boxes
+
+            normalized_bytes, photo_w, photo_h, count, boxes = await self.ctx.run_blocking(
+                _normalize_and_detect, image_bytes
             )
 
             # Optimistic concurrency guard: discard result if course/session changed while CV was running!
@@ -943,8 +951,10 @@ class AttendancePhotoHandler(BaseAPIHandler):
                     annotated_b64="",
                     auto_open=(count > 0),
                     reset_session=reset_session,
+                    photo_width=photo_w,
+                    photo_height=photo_h,
                 )
-                self.ctx.latest_raw_photo_bytes = image_bytes
+                self.ctx.latest_raw_photo_bytes = normalized_bytes
                 self.ctx.persist()
             self.write_json({
                 "ok": True,

@@ -160,6 +160,14 @@ class SQLiteStore:
                 conn.execute(
                     "ALTER TABLE app_meta ADD COLUMN authorized_classroom_ip TEXT NOT NULL DEFAULT ''"
                 )
+            if "photo_width" not in meta_cols:
+                conn.execute(
+                    "ALTER TABLE app_meta ADD COLUMN photo_width INTEGER NOT NULL DEFAULT 0"
+                )
+            if "photo_height" not in meta_cols:
+                conn.execute(
+                    "ALTER TABLE app_meta ADD COLUMN photo_height INTEGER NOT NULL DEFAULT 0"
+                )
 
     def has_persisted_state(self) -> bool:
         with self._lock, self._connect() as conn:
@@ -182,8 +190,9 @@ class SQLiteStore:
                 INSERT OR REPLACE INTO app_meta (
                     id, course_name, session_id, session_token, is_open, created_at,
                     photo_headcount, photo_version, unverified_ip_attempts,
-                    detected_boxes_json, photo_blob, authorized_classroom_ip
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    detected_boxes_json, photo_blob, authorized_classroom_ip,
+                    photo_width, photo_height
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     roster.course_name,
@@ -197,6 +206,8 @@ class SQLiteStore:
                     boxes_json,
                     photo_blob,
                     getattr(att, "authorized_classroom_ip", "") or "",
+                    int(getattr(att, "photo_width", 0) or 0),
+                    int(getattr(att, "photo_height", 0) or 0),
                 ),
             )
 
@@ -376,6 +387,17 @@ class SQLiteStore:
                 BoundingBox(**b) for b in json.loads(meta["detected_boxes_json"] or "[]")
             ]
             ctx.latest_raw_photo_bytes = bytes(meta["photo_blob"]) if meta["photo_blob"] else b""
+            att.photo_width = int(meta["photo_width"]) if "photo_width" in meta.keys() and meta["photo_width"] else 0
+            att.photo_height = int(meta["photo_height"]) if "photo_height" in meta.keys() and meta["photo_height"] else 0
+            if (att.photo_width == 0 or att.photo_height == 0) and ctx.latest_raw_photo_bytes:
+                try:
+                    import io as _io
+                    from PIL import Image as _Image, ImageOps as _ImageOps
+                    with _Image.open(_io.BytesIO(ctx.latest_raw_photo_bytes)) as _im:
+                        _im = _ImageOps.exif_transpose(_im)
+                        att.photo_width, att.photo_height = int(_im.size[0]), int(_im.size[1])
+                except Exception:
+                    pass
 
             # Check-ins
             att.check_ins.clear()

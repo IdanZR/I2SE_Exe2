@@ -51,6 +51,8 @@ class AttendanceService:
         self.detected_boxes: List[BoundingBox] = []
         self.annotated_photo_b64: str = ""
         self.photo_version: int = 0
+        self.photo_width: int = 0
+        self.photo_height: int = 0
         self.unverified_ip_attempts: int = 0
         # Cloud Hotspot-IP Pinning: stores the lecturer's outgoing Hotspot NAT IP when opened from cloud URL
         self.authorized_classroom_ip: str = ""
@@ -86,6 +88,8 @@ class AttendanceService:
         self.detected_boxes = []
         self.annotated_photo_b64 = ""
         self.photo_version = 0
+        self.photo_width = 0
+        self.photo_height = 0
         self.unverified_ip_attempts = 0
         self.session_id = "SES-" + uuid.uuid4().hex[:6].upper()
         self.session_token = uuid.uuid4().hex[:8].upper()
@@ -105,6 +109,8 @@ class AttendanceService:
         annotated_b64: str = "",
         auto_open: bool = True,
         reset_session: bool = False,
+        photo_width: int = 0,
+        photo_height: int = 0,
     ) -> Dict[str, Any]:
         """
         Store the AI headcount and numbered bounding boxes from the classroom photo.
@@ -128,6 +134,8 @@ class AttendanceService:
         self.detected_boxes = list(boxes)
         self.annotated_photo_b64 = annotated_b64
         self.photo_version += 1
+        self.photo_width = max(0, int(photo_width))
+        self.photo_height = max(0, int(photo_height))
         if self.photo_headcount == 0:
             # Never auto-open or keep open a session when zero students were detected
             self.is_open = False
@@ -511,7 +519,7 @@ class AttendanceService:
                 claimed_boxes_map.setdefault(chk.claimed_box_id, []).append(chk.student_name)
 
         photo_url = (
-            f"/api/attendance/photo_image?v={self.photo_version}"
+            f"/api/attendance/photo_image?s={self.session_id}&v={self.photo_version}"
             if self.photo_version > 0
             else ""
         )
@@ -533,6 +541,8 @@ class AttendanceService:
             "photo_headcount": self.photo_headcount,
             "photo_version": self.photo_version,
             "photo_url": photo_url,
+            "photo_width": self.photo_width,
+            "photo_height": self.photo_height,
             "detected_boxes": [b.to_dict() for b in self.detected_boxes],
             "claimed_boxes": claimed_boxes_map,
             "validation": report.to_dict(),
@@ -564,7 +574,7 @@ class AttendanceService:
             my_collision = box_counts.get(my_chk.claimed_box_id, 0) > 1
 
         photo_url = (
-            f"/api/attendance/photo_image?v={self.photo_version}"
+            f"/api/attendance/photo_image?s={self.session_id}&v={self.photo_version}"
             if (self.is_open and self.photo_version > 0)
             else ""
         )
@@ -582,6 +592,8 @@ class AttendanceService:
             "photo_headcount": self.photo_headcount if self.is_open else None,
             "photo_version": self.photo_version if self.is_open else 0,
             "photo_url": photo_url,
+            "photo_width": self.photo_width if self.is_open else 0,
+            "photo_height": self.photo_height if self.is_open else 0,
             "detected_boxes": [b.to_dict() for b in self.detected_boxes] if self.is_open else [],
             "occupied_box_counts": box_counts if self.is_open else {},
             "my_check_in": my_chk.to_dict() if my_chk else None,

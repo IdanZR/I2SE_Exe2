@@ -9,7 +9,7 @@ from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.models import BoundingBox
 
@@ -54,6 +54,7 @@ class HeadcountService:
         self.nms_threshold = float(nms_threshold)
         self.model_name = "OpenCV YuNet (face_detection_yunet_2023mar.onnx, multi-scale)"
         self.last_inference_ms: float = 0.0
+        self.last_image_size: Tuple[int, int] = (0, 0)
 
     def _load_model_bytes(self) -> bytes:
         key = str(self.model_path.resolve())
@@ -79,6 +80,22 @@ class HeadcountService:
             top_k=500,
         )
 
+    @staticmethod
+    def normalize_photo(image_bytes: bytes) -> Tuple[bytes, int, int]:
+        """
+        Apply EXIF orientation (so smartphone portrait/rotated photos are physically upright)
+        and convert any supported image format (JPEG/PNG/WebP) into a clean upright RGB JPEG
+        with stripped orientation tag so the browser and YuNet share the exact same pixel grid.
+        Returns (normalized_jpeg_bytes, width, height).
+        """
+        if not image_bytes:
+            raise ValueError("Empty image bytes provided to HeadcountService.")
+        pil_img = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+        width, height = pil_img.size
+        buf = io.BytesIO()
+        pil_img.save(buf, format="JPEG", quality=92)
+        return buf.getvalue(), int(width), int(height)
+
     def detect_and_annotate(
         self, image_bytes: bytes
     ) -> Tuple[int, List[BoundingBox], bytes]:
@@ -91,7 +108,8 @@ class HeadcountService:
             raise ValueError("Empty image bytes provided to HeadcountService.")
 
         t0 = time.perf_counter()
-        pil_img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        pil_img = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+        self.last_image_size = (int(pil_img.size[0]), int(pil_img.size[1]))
         rgb_arr = np.asarray(pil_img, dtype=np.uint8)
         bgr_arr = cv2.cvtColor(rgb_arr, cv2.COLOR_RGB2BGR)
 

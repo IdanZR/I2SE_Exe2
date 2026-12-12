@@ -773,7 +773,11 @@ function renderAttendance(att) {
 
         if (photoUrl && stuImg.getAttribute("data-src") !== photoUrl) {
             stuImg.setAttribute("data-src", photoUrl);
-            stuImg.onload = () => updateSelectedBoxUI();
+            stuImg.onload = () => {
+                if (currentAppState && currentAppState.attendance) {
+                    renderAttendance(currentAppState.attendance);
+                }
+            };
             stuImg.src = photoUrl;
         }
 
@@ -804,7 +808,7 @@ function renderAttendance(att) {
         });
 
         renderRowFilterAndSeatDropdown(att.detected_boxes || []);
-        renderPhotoOverlays(att.detected_boxes || [], anonClaims);
+        renderPhotoOverlays(att.detected_boxes || [], anonClaims, att.photo_width, att.photo_height);
         updateSelectedBoxUI(qrMismatch);
         return;
     }
@@ -892,6 +896,11 @@ function renderAttendance(att) {
     if (photoUrl) {
         if (lecImg.getAttribute("data-src") !== photoUrl) {
             lecImg.setAttribute("data-src", photoUrl);
+            lecImg.onload = () => {
+                if (currentAppState && currentAppState.attendance) {
+                    renderAttendance(currentAppState.attendance);
+                }
+            };
             lecImg.src = photoUrl;
         }
     } else {
@@ -899,7 +908,7 @@ function renderAttendance(att) {
         lecImg.removeAttribute("src");
     }
 
-    renderPhotoOverlays(att.detected_boxes || [], boxClaims);
+    renderPhotoOverlays(att.detected_boxes || [], boxClaims, att.photo_width, att.photo_height);
 
     const tbody = document.getElementById("attendanceTableBody");
     tbody.innerHTML = "";
@@ -1056,7 +1065,7 @@ function renderRowFilterAndSeatDropdown(boxes) {
     }
 }
 
-function renderPhotoOverlays(boxes, boxClaims) {
+function renderPhotoOverlays(boxes, boxClaims, photoW = 0, photoH = 0) {
     const stuOverlay = document.getElementById("studentPinsOverlay");
     const lecOverlay = document.getElementById("lecturerPinsOverlay");
     if (!pinsVisible || !boxes.length) {
@@ -1066,10 +1075,21 @@ function renderPhotoOverlays(boxes, boxClaims) {
     }
 
     const stuImg = document.getElementById("studentPhotoImg");
-    const natW = stuImg.naturalWidth || 2000;
-    const natH = stuImg.naturalHeight || 1500;
+    const lecImg = document.getElementById("lecturerPhotoImg");
+    const resolveDims = (imgEl) => {
+        const srvW = Number(photoW) || 0;
+        const srvH = Number(photoH) || 0;
+        if (srvW > 0 && srvH > 0) {
+            return { natW: srvW, natH: srvH };
+        }
+        const imgW = imgEl && imgEl.complete && imgEl.naturalWidth > 0 ? imgEl.naturalWidth : 0;
+        const imgH = imgEl && imgEl.complete && imgEl.naturalHeight > 0 ? imgEl.naturalHeight : 0;
+        return { natW: imgW, natH: imgH };
+    };
 
-    const buildOverlayHtml = (interactive) => {
+    const buildOverlayHtml = (interactive, imgEl) => {
+        const { natW, natH } = resolveDims(imgEl);
+        if (!natW || !natH) return "";
         let html = "";
         const visibleBoxes = interactive && studentRowFilter !== "all"
             ? boxes.filter((b) => (b.row_label || "כיתה") === studentRowFilter || Number(b.box_id) === Number(selectedPinId))
@@ -1121,8 +1141,8 @@ function renderPhotoOverlays(boxes, boxClaims) {
         return html;
     };
 
-    stuOverlay.innerHTML = buildOverlayHtml(true);
-    lecOverlay.innerHTML = buildOverlayHtml(false);
+    stuOverlay.innerHTML = buildOverlayHtml(true, stuImg);
+    lecOverlay.innerHTML = buildOverlayHtml(false, lecImg);
 }
 
 function updateSelectedBoxUI(qrMismatch = false) {
@@ -1203,8 +1223,11 @@ function handlePhotoClick(event) {
 
     const img = event.currentTarget;
     const rect = img.getBoundingClientRect();
-    const scaleX = (img.naturalWidth || 2000) / rect.width;
-    const scaleY = (img.naturalHeight || 1500) / rect.height;
+    const natW = Number(currentAppState.attendance.photo_width) || img.naturalWidth || 0;
+    const natH = Number(currentAppState.attendance.photo_height) || img.naturalHeight || 0;
+    if (!natW || !natH || !rect.width || !rect.height) return;
+    const scaleX = natW / rect.width;
+    const scaleY = natH / rect.height;
     const realX = (event.clientX - rect.left) * scaleX;
     const realY = (event.clientY - rect.top) * scaleY;
 

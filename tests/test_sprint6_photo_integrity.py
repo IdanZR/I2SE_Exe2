@@ -147,6 +147,55 @@ class TestSprint6PhotoReplacementIntegrity(tornado.testing.AsyncHTTPTestCase):
         self.assertFalse(data["session_reset"])
         self.assertGreater(data["photo_headcount"], 5)
 
+    def test_non_2000x1500_and_exif_rotated_photo_reports_exact_dimensions_for_pin_alignment(self) -> None:
+        """
+        Regression test for pin misalignment on uploaded photos with arbitrary dimensions
+        or smartphone EXIF orientation tags:
+        - API must return exact upright photo_width & photo_height (never hardcoded 2000x1500)
+        - /api/attendance/photo_image must serve a physically upright JPEG matching (photo_width, photo_height)
+        - All detected_boxes must lie strictly inside [0, photo_width) x [0, photo_height).
+        """
+        lec_h = self._login("בועז", "בן-משה", "boaz@ariel.ac.il", passcode="1234", is_lecturer=True)
+        stu_h = self._login("עידן", "כהן", "idan@ariel.ac.il")
+
+        photo_path = Path(__file__).resolve().parent.parent / "data" / "classroom_photo.jpg"
+        upright = Image.open(photo_path).convert("RGB").resize((960, 720))
+        sideways = upright.rotate(90, expand=True)  # 720x960 stored sideways
+        exif = sideways.getexif()
+        exif[0x0112] = 6  # Rotate 90 CW
+        buf = io.BytesIO()
+        sideways.save(buf, format="JPEG", quality=92, exif=exif)
+        b64 = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        r_up = self.fetch(
+            "/api/attendance/photo",
+            method="POST",
+            headers=lec_h,
+            body=json.dumps({"image_b64": b64}),
+        )
+        self.assertEqual(r_up.code, 200)
+        up_data = json.loads(r_up.body.decode("utf-8"))
+        att = up_data["attendance"]
+        self.assertGreater(att["photo_headcount"], 5)
+        self.assertEqual(att["photo_width"], 960)
+        self.assertEqual(att["photo_height"], 720)
+        for box in att["detected_boxes"]:
+            self.assertGreaterEqual(box["x1"], 0)
+            self.assertGreaterEqual(box["y1"], 0)
+            self.assertLess(box["x2"], 960)
+            self.assertLess(box["y2"], 720)
+
+        # Student state must also include exact photo_width & photo_height while session is open
+        stu_state = json.loads(self.fetch("/api/state", headers=stu_h).body.decode("utf-8"))["attendance"]
+        self.assertEqual(stu_state["photo_width"], 960)
+        self.assertEqual(stu_state["photo_height"], 720)
+
+        # Served /api/attendance/photo_image must match exact upright (960, 720) pixel dimensions
+        img_resp = self.fetch(att["photo_url"], headers=lec_h)
+        self.assertEqual(img_resp.code, 200)
+        served_img = Image.open(io.BytesIO(img_resp.body))
+        self.assertEqual(served_img.size, (960, 720))
+
 
 if __name__ == "__main__":
     unittest.main()
